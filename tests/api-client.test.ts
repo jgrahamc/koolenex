@@ -171,3 +171,14 @@ describe('errMessage / errCode', () => {
     assert.equal(errCode('a string'), undefined);
   });
 });
+
+it('reports non-JSON responses without leaking a parser error', async () => {
+  globalThis.fetch = (() =>
+    Promise.resolve(
+      new Response('<html>Not API</html>', { status: 502 }),
+    )) as typeof fetch;
+  const e = await api.listProjects().catch((x) => x);
+  assert.ok(e instanceof ApiError);
+  assert.equal(errCode(e), 'invalid_response');
+  assert.match(errMessage(e), /HTTP 502/);
+});

@@ -21,6 +21,7 @@ import {
 } from '../primitives.tsx';
 import { useColumns, ColumnPicker, dlCSV } from '../columns.tsx';
 import { RtfText } from '../rtf.tsx';
+import { errMessage } from '../api.ts';
 import { usePersistedState } from '../hooks/usePersistedState.ts';
 import styles from './GroupAddressesView.module.css';
 
@@ -63,6 +64,7 @@ export function GroupAddressesView() {
   const [newSaving, setNewSaving] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState<EnrichedGA | null>(null);
   const [deleteInProgress, setDeleteInProgress] = useState(false);
+  const [actionError, setActionError] = useState('');
   // mid=null creates at main-group level
   const [inlineCreate, setInlineCreate] = useState<{
     main: number;
@@ -132,6 +134,7 @@ export function GroupAddressesView() {
   const handleCreate = async () => {
     if (!newAddr.trim() || !newName.trim() || !onCreateGA) return;
     setNewSaving(true);
+    setActionError('');
     try {
       await onCreateGA({
         address: newAddr.trim(),
@@ -143,7 +146,7 @@ export function GroupAddressesView() {
       setNewDpt('');
       setCreating(false);
     } catch (e) {
-      console.error(e);
+      setActionError(errMessage(e));
     }
     setNewSaving(false);
   };
@@ -179,6 +182,7 @@ export function GroupAddressesView() {
   const handleInlineCreate = async () => {
     if (!inlineAddr.trim() || !inlineName.trim() || !onCreateGA) return;
     setInlineSaving(true);
+    setActionError('');
     try {
       await onCreateGA({
         address: inlineAddr.trim(),
@@ -334,10 +338,14 @@ export function GroupAddressesView() {
   const handleConfirmDelete = async () => {
     if (!deleteConfirm || !onDeleteGA) return;
     setDeleteInProgress(true);
+    setActionError('');
     try {
       await onDeleteGA(deleteConfirm.id);
       setDeleteConfirm(null);
-    } catch (_) {}
+    } catch (e) {
+      setActionError(errMessage(e));
+      setDeleteConfirm(null);
+    }
     setDeleteInProgress(false);
   };
 
@@ -352,13 +360,21 @@ export function GroupAddressesView() {
           title={`Delete ${deleteConfirm.address} — ${deleteConfirm.name}?`}
           onConfirm={handleConfirmDelete}
           onCancel={() => setDeleteConfirm(null)}
-          confirmLabel={deleteInProgress ? 'Deleting…' : 'Yes, Delete'}
+          confirmLabel={
+            assocDevices.length
+              ? 'Unlink first'
+              : deleteInProgress
+                ? 'Deleting…'
+                : 'Yes, Delete'
+          }
+          confirmDisabled={deleteInProgress || assocDevices.length > 0}
         >
           {assocDevices.length > 0 ? (
             <>
               <div className={styles.confirmMb}>
-                This will also remove <strong>{assocDevices.length}</strong>{' '}
-                device association{assocDevices.length !== 1 ? 's' : ''}:
+                Unlink this address from its{' '}
+                <strong>{assocDevices.length}</strong> device association
+                {assocDevices.length !== 1 ? 's' : ''}:
               </div>
               <ul className={styles.assocList}>
                 {assocDevices.map((addr) => {
@@ -383,6 +399,17 @@ export function GroupAddressesView() {
         </ConfirmModal>
       )}
       <div className={styles.main}>
+        {actionError && (
+          <div
+            role="alert"
+            style={{ padding: '8px 14px', color: 'var(--red)' }}
+          >
+            {actionError}{' '}
+            <button type="button" onClick={() => setActionError('')}>
+              Dismiss
+            </button>
+          </div>
+        )}
         <SectionHeader
           title="Group Addresses"
           count={filtered.length}

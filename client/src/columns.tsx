@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Btn } from './primitives.tsx';
 import styles from './columns.module.css';
+import { csvCell } from '../../shared/csv.ts';
 
 export interface Column {
   id: string;
@@ -31,7 +32,7 @@ export function useColumns(
       );
       if (!stored) return defaults;
       const storedMap = Object.fromEntries(stored.map((c) => [c.id, c]));
-      return defaults
+      const restored = defaults
         .map((dc) => ({
           ...dc,
           visible: storedMap[dc.id]?.visible ?? dc.visible,
@@ -39,10 +40,12 @@ export function useColumns(
         .sort((a, b) => {
           const ai = stored.findIndex((s) => s.id === a.id);
           const bi = stored.findIndex((s) => s.id === b.id);
+          if (ai === -1 && bi === -1) return 0;
           if (ai === -1) return 1;
           if (bi === -1) return -1;
           return ai - bi;
         });
+      return restored.some((c) => c.visible !== false) ? restored : defaults;
     } catch {
       return defaults;
     }
@@ -111,6 +114,10 @@ export function ColumnPicker({ cols, onChange }: ColumnPickerProps) {
               <input
                 type="checkbox"
                 checked={col.visible !== false}
+                disabled={
+                  col.visible !== false &&
+                  cols.filter((c) => c.visible !== false).length === 1
+                }
                 className={styles.colCheckbox}
                 onChange={(e) =>
                   onChange(
@@ -144,12 +151,8 @@ export function dlCSV<Row>(
 ) {
   const visible = cols.filter((c) => c.visible !== false);
   const lines = [
-    visible.map((c) => `"${c.label}"`).join(','),
-    ...rows.map((r) =>
-      visible
-        .map((c) => `"${String(getVal(c.id, r) ?? '').replace(/"/g, '""')}"`)
-        .join(','),
-    ),
+    visible.map((c) => csvCell(c.label)).join(','),
+    ...rows.map((r) => visible.map((c) => csvCell(getVal(c.id, r))).join(',')),
   ];
   const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
   const a = Object.assign(document.createElement('a'), {

@@ -1625,6 +1625,20 @@ describe('Com Object GA Associations', () => {
       line: 1,
     });
     devId = dev.id;
+    for (const address of [
+      '1/0/1',
+      '1/0/2',
+      '1/0/3',
+      '1/0/4',
+      '2/0/1',
+      '3/0/1',
+    ]) {
+      const result = await req('POST', `/projects/${pid}/gas`, {
+        address,
+        name: address,
+      });
+      assert.equal(result.status, 200);
+    }
     coId = db.run(
       'INSERT INTO com_objects (project_id, device_id, object_number, name, ga_address, ga_send, ga_receive) VALUES (?,?,?,?,?,?,?)',
       [pid, devId, 0, 'Switch Output 1', '1/0/1', '1/0/1', '1/0/1'],
@@ -1792,6 +1806,51 @@ describe('Com Object GA Associations', () => {
       },
     );
     assert.equal(status, 404);
+  });
+
+  it('rejects unknown GA binding, negative position, duplicate GA creation and deleting a linked GA', async () => {
+    const { status: invalid } = await req(
+      'PATCH',
+      `/projects/${pid}/comobjects/${coId}/gas`,
+      { add: '31/7/254' },
+    );
+    assert.equal(invalid, 400);
+    const { status: invalidPos } = await req(
+      'PATCH',
+      `/projects/${pid}/comobjects/${coId}/gas`,
+      { reorder: '1/0/1', position: -1 },
+    );
+    assert.equal(invalidPos, 400);
+    const ga = db.get(
+      'SELECT id FROM group_addresses WHERE project_id=? AND address=?',
+      [pid, '1/0/1'],
+    );
+    const dup = await req('POST', `/projects/${pid}/gas`, {
+      address: '1/0/1',
+      name: 'Overwrite forbidden',
+    });
+    assert.equal(dup.status, 409);
+    assert.equal(
+      db.get('SELECT name FROM group_addresses WHERE id=?', [ga.id]).name,
+      '1/0/1',
+    );
+    db.run(
+      'UPDATE com_objects SET ga_address=?, ga_send=?, ga_receive=? WHERE id=?',
+      ['1/0/1', '', '1/0/1', coId],
+    );
+    const noop = await req('PATCH', `/projects/${pid}/comobjects/${coId}/gas`, {
+      add: '1/0/1',
+    });
+    assert.equal(noop.status, 200);
+    assert.equal(noop.data.ga_send, '');
+    assert.equal(noop.data.ga_receive, '1/0/1');
+    const del = await req('DELETE', `/projects/${pid}/gas/${ga.id}`);
+    assert.equal(del.status, 409);
+    assert.ok(db.get('SELECT id FROM group_addresses WHERE id=?', [ga.id]));
+    db.run(
+      'UPDATE com_objects SET ga_address=?, ga_send=?, ga_receive=? WHERE id=?',
+      ['', '', '', coId],
+    );
   });
 
   it('PATCH generates an audit log entry', async () => {

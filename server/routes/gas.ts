@@ -38,9 +38,20 @@ router.post('/projects/:id/gas', (req: Request, res: Response): void => {
         }, 'Out of range - main 0-31, middle 0-7, sub 0-255'),
       name: z.string().optional(),
       dpt: z.string().optional(),
+      description: z.string().optional(),
+      comment: z.string().optional(),
     }),
   );
   const pid = paramId(req, 'id');
+  if (
+    db.get('SELECT id FROM group_addresses WHERE project_id=? AND address=?', [
+      pid,
+      b.address,
+    ])
+  ) {
+    res.status(409).json({ error: 'This group address already exists' });
+    return;
+  }
   const parts = b.address.split('/');
   const is2level = parts.length === 2;
   const [m, mi, s]: [number, number, number | null] = is2level
@@ -49,8 +60,18 @@ router.post('/projects/:id/gas', (req: Request, res: Response): void => {
       ? [+parts[0]!, +parts[1]!, +parts[2]!]
       : [0, 0, 0];
   const { lastInsertRowid } = db.run(
-    'INSERT OR REPLACE INTO group_addresses (project_id,address,name,dpt,main_g,middle_g,sub_g) VALUES (?,?,?,?,?,?,?)',
-    [pid, b.address, b.name || b.address, b.dpt || '', m, mi, s],
+    'INSERT INTO group_addresses (project_id,address,name,dpt,main_g,middle_g,sub_g,description,comment) VALUES (?,?,?,?,?,?,?,?,?)',
+    [
+      pid,
+      b.address,
+      b.name || b.address,
+      b.dpt || '',
+      m,
+      mi,
+      s,
+      b.description || '',
+      b.comment || '',
+    ],
   );
   // For 2-level addresses, store middle group name
   if (is2level) {
@@ -173,6 +194,18 @@ router.delete(
       res.json({ ok: true });
       return;
     }
+    const linked = db
+      .all<{
+        ga_address: string;
+      }>('SELECT ga_address FROM com_objects WHERE project_id=?', [pid])
+      .some((co) => (co.ga_address || '').split(/\s+/).includes(gaD.address));
+    if (linked) {
+      res.status(409).json({
+        error:
+          'Group address is still linked. Unlink it from all group objects before deleting.',
+      });
+      return;
+    }
     db.run('DELETE FROM group_addresses WHERE id=? AND project_id=?', [
       gid,
       pid,
@@ -215,11 +248,25 @@ router.patch(
         add: z.string().optional(),
         remove: z.string().optional(),
         reorder: z.string().optional(),
-        position: z.number().optional(),
+        position: z.number().int().min(0).optional(),
       }),
     );
     const { add, remove, reorder, position } = b;
     let gaAddr = ((co.ga_address as string) || '').split(/\s+/).filter(Boolean);
+    const original = gaAddr.join(' ');
+    if (
+      add !== undefined &&
+      !gaAddr.includes(add) &&
+      !db.get(
+        'SELECT id FROM group_addresses WHERE project_id=? AND address=?',
+        [pid, add],
+      )
+    ) {
+      res
+        .status(400)
+        .json({ error: 'Group address does not exist in this project' });
+      return;
+    }
 
     if (remove) {
       gaAddr = gaAddr.filter((a: string) => a !== remove);
@@ -232,6 +279,18 @@ router.patch(
       gaAddr.splice(position, 0, reorder);
     }
 
+    // A no-op must retain the exact imported send/receive roles. In particular,
+    // a duplicate Add must not rewrite them merely by rebuilding the list.
+    if (gaAddr.join(' ') === original) {
+      res.json({
+        ok: true,
+        ga_address: co.ga_address,
+        ga_send: co.ga_send,
+        ga_receive: co.ga_receive,
+        device_id: co.device_id,
+      });
+      return;
+    }
     // Rebuild send/receive from position: first GA = send+receive, rest = receive only
     const gaSend = gaAddr.length > 0 ? gaAddr[0]! : '';
     const gaRecv = gaAddr.join(' ');

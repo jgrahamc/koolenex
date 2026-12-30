@@ -126,6 +126,13 @@ export function decryptEntry(buf: Buffer, password: string): Buffer {
     });
   const salt = buf.slice(0, 20);
   const iterations = buf.readUInt32BE(20);
+  // A corrupt or hostile header must not lock the importer up for billions
+  // of PBKDF2 rounds. Allow a generous margin above normal ETS work factors.
+  if (iterations < 1 || iterations > 2_000_000) {
+    throw new Error(
+      'Invalid encrypted entry: unsupported PBKDF2 iteration count',
+    );
+  }
   const iv = buf.slice(24, 40);
   const data = buf.slice(40);
   const tPbkdf2 = Date.now();

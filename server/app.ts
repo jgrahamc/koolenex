@@ -9,6 +9,7 @@ import express from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
+import { isIP } from 'node:net';
 import { logger } from './log.ts';
 import { ValidationError } from './validate.ts';
 import type KnxBusManager from './knx-bus.ts';
@@ -28,23 +29,56 @@ export function isLocalOrigin(
   } catch (_) {
     return false;
   }
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.pathname !== '/' ||
+    url.search ||
+    url.hash
+  )
+    return false;
   if (host && url.host === host) return true;
   const h = url.hostname.toLowerCase();
   // URL.hostname keeps brackets on an IPv6 literal ('[::1]'); the fc00::/
   // fe80:: patterns below allow for that too.
   if (h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]')
     return true;
-  if (/^10\./.test(h)) return true;
-  if (/^192\.168\./.test(h)) return true;
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
-  if (/^169\.254\./.test(h)) return true; // IPv4 link-local
-  if (/^\[?f[cd]/i.test(h)) return true; // IPv6 unique-local fc00::/7
-  if (/^\[?fe[89ab]/i.test(h)) return true; // IPv6 link-local fe80::/10
+  const ipVersion = isIP(h.replace(/^\[|\]$/g, ''));
+  if (ipVersion === 4) {
+    if (/^10\./.test(h)) return true;
+    if (/^192\.168\./.test(h)) return true;
+    if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+    if (/^169\.254\./.test(h)) return true;
+  }
+  if (ipVersion === 6) {
+    if (/^\[?f[cd]/i.test(h)) return true;
+    if (/^\[?fe[89ab]/i.test(h)) return true;
+  }
   if (/\.local$/i.test(h)) return true; // mDNS
   return false;
 }
 
+// The local launcher is intentionally not a LAN service. Validate Host as
+// well as Origin to prevent an arbitrary browser site/DNS rebinding from
+// reaching the project API on loopback.
+export function isLoopbackRequest(
+  host: string | undefined,
+  origin: string | undefined,
+): boolean {
+  if (!host || !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d{1,5})?$/i.test(host))
+    return false;
+  if (!origin) return true;
+  try {
+    const expected = new URL('http://' + host);
+    return origin === expected.origin;
+  } catch {
+    return false;
+  }
+}
+
 export interface CreateAppOptions {
+  localOnly?: boolean;
   /**
    * 'local' (default) applies the LAN-origin allowlist above, 'open' allows
    * any origin (the --cors-open flag), 'none' installs no CORS middleware -
@@ -65,14 +99,30 @@ export interface CreatedApp {
 export async function createApp(
   opts: CreateAppOptions = {},
 ): Promise<CreatedApp> {
-  const { cors: corsMode = 'local', serveClient = false, bus } = opts;
+  const {
+    cors: corsMode = 'local',
+    serveClient = false,
+    bus,
+    localOnly = false,
+  } = opts;
 
   const { router: routes } = await import('./routes/index.ts');
   if (bus) routes.setBus(bus);
 
   const app = express();
 
-  if (corsMode === 'open') {
+  if (localOnly) {
+    app.use((req, res, next) => {
+      if (
+        !isLoopbackRequest(req.header('Host'), req.header('Origin')) ||
+        req.header('Sec-Fetch-Site') === 'cross-site'
+      ) {
+        res.status(403).json({ error: 'Local access only' });
+        return;
+      }
+      next();
+    });
+  } else if (corsMode === 'open') {
     app.use(cors({ origin: '*' }));
     logger.warn('api', 'CORS open to all origins (--cors-open)');
   } else if (corsMode === 'local') {
@@ -83,13 +133,15 @@ export async function createApp(
         if (!origin) return callback(null, { origin: true });
         if (isLocalOrigin(origin, req.header('Host')))
           return callback(null, { origin: true });
-        callback(new Error('CORS not allowed'));
+        callback(Object.assign(new Error('CORS not allowed'), { status: 403 }));
       }),
     );
   }
 
   app.use(express.json());
   app.use('/api', routes);
+  // Unknown API paths must not be mistaken for successful SPA navigation.
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 
   // Error handling middleware — catch unhandled route errors
   app.use(
@@ -101,6 +153,11 @@ export async function createApp(
     ) => {
       if (err instanceof ValidationError) {
         res.status(400).json({ error: err.errors.join('; ') });
+        return;
+      }
+      const status = (err as Error & { status?: number }).status;
+      if (typeof status === 'number' && status >= 400 && status < 500) {
+        res.status(status).json({ error: err.message || 'Invalid request' });
         return;
       }
       logger.error('api', 'Unhandled error', { error: err.message });

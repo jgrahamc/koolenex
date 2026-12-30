@@ -373,7 +373,13 @@ export function useProjectHandlers(
       await api.deleteGA(state.activeProjectId, gaId);
       dispatch({ type: 'DELETE_GA', id: gaId });
       const pid = state.activeProjectId;
-      const gaData = { address: ga.address, name: ga.name, dpt: ga.dpt };
+      const gaData = {
+        address: ga.address,
+        name: ga.name,
+        dpt: ga.dpt,
+        description: ga.description,
+        comment: ga.comment,
+      };
       pushUndo(`Delete GA ${ga.address}`, `"${ga.name}"`, async () => {
         const newGa = await api.createGA(pid, gaData);
         dispatch({ type: 'ADD_GA', ga: newGa });
