@@ -1,3 +1,4 @@
+import { matchesSearch, normalizeSearch } from '../searchMatch.ts';
 import { useState, useEffect, useMemo, useContext } from 'react';
 import { compareAddr } from '../../../shared/address.ts';
 import type { Device } from '../../../shared/types.ts';
@@ -66,25 +67,28 @@ export function DevicesView() {
     }
   }, [jumpTo]);
 
+  const searchText = normalizeSearch(search);
   const filtered = devices
     .filter((d) => {
       if (filterStatus !== 'all' && d.status !== filterStatus) return false;
-      const s = search.toLowerCase();
-      if (!s) return true;
+      if (!searchText) return true;
       const gaCount = String((deviceGAMap[d.individual_address] || []).length);
       const space = spacePath(d.space_id);
       return (
-        d.name.toLowerCase().includes(s) ||
-        d.individual_address.includes(s) ||
-        d.manufacturer?.toLowerCase().includes(s) ||
-        d.model?.toLowerCase().includes(s) ||
-        d.serial_number?.toLowerCase().includes(s) ||
-        d.order_number?.toLowerCase().includes(s) ||
-        d.description?.toLowerCase().includes(s) ||
-        d.device_type?.toLowerCase().includes(s) ||
-        d.status?.toLowerCase().includes(s) ||
-        space.toLowerCase().includes(s) ||
-        gaCount === s
+        matchesSearch(
+          searchText,
+          d.name,
+          d.individual_address,
+          d.manufacturer,
+          d.model,
+          localizedModel(d),
+          d.serial_number,
+          d.order_number,
+          d.description,
+          d.device_type,
+          d.status,
+          space,
+        ) || gaCount === searchText
       );
     })
     .sort((a, b) => {

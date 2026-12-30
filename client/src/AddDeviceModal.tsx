@@ -1,3 +1,4 @@
+import { matchesSearch, normalizeSearch } from './searchMatch.ts';
 import { useState, useMemo } from 'react';
 import { Btn } from './primitives.tsx';
 import { DeviceTypeIcon } from './icons.tsx';
@@ -201,17 +202,14 @@ export function AddDeviceModal({
   }, [selectedMfr, selectedModel, filteredTree]);
 
   // Filtered models for search
-  const sq = search.toLowerCase();
+  const sq = normalizeSearch(search);
   const searchResults = useMemo(() => {
     if (!sq) return filteredTree;
     return filteredTree
       .map((mfr) => ({
         ...mfr,
-        models: mfr.models.filter(
-          (m) =>
-            m.name.toLowerCase().includes(sq) ||
-            mfr.name.toLowerCase().includes(sq) ||
-            (m.order_number && m.order_number.toLowerCase().includes(sq)),
+        models: mfr.models.filter((m) =>
+          matchesSearch(sq, m.name, mfr.name, m.order_number),
         ),
       }))
       .filter((mfr) => mfr.models.length > 0);
