@@ -23,12 +23,13 @@
     "@iarna/rtf-to-html": "1.1.0",
     "cors": "2.8.5",
     "express": "5.2.1",
-    "fast-xml-parser": "4.3.4",
+    "fast-xml-parser": "5.12.2",
     "minizip-asm.js": "1.0.10",
-    "multer": "1.4.5-lts.1",
+    "multer": "2.5.0",
+    "sanitize-html": "2.19.0",
     "sql.js": "1.10.3",
-    "ws": "8.16.0",
-    "zod": "4.3.6"
+    "ws": "8.23.4",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -36,11 +37,12 @@
     "@types/express": "5.0.6",
     "@types/multer": "2.1.0",
     "@types/node": "25.5.0",
+    "@types/sanitize-html": "2.16.2",
     "@types/ws": "8.18.1",
-    "eslint": "10.0.3",
+    "eslint": "10.17.0",
     "eslint-config-prettier": "10.1.8",
     "prettier": "3.8.1",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.57.1"
+    "typescript-eslint": "8.79.0"
   }
 }
