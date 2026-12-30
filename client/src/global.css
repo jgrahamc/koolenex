@@ -249,3 +249,18 @@ select:focus {
     opacity: 0;
   }
 }
+
+/* Local working highlight for the Group Objects tables. */
+.group-object-row[data-highlighted='true'],
+.group-object-row[data-highlighted='true']:hover {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface)) !important;
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.group-object-row[data-highlighted='true'] > td:first-child {
+  box-shadow: inset 3px 0 var(--accent);
+}
+.group-object-row:focus-visible {
+  outline: 1px dashed var(--accent);
+  outline-offset: -1px;
+}

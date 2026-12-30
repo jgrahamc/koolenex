@@ -12,7 +12,13 @@ import type { VerifyCacheEntry } from './state.ts';
 export type DptMode = 'numeric' | 'formal' | 'friendly';
 
 export const DptCtx = createContext<DptMode>('numeric');
-export type PinFn = ((wtype: string, address: string) => void) | null;
+export interface GroupObjectFocus {
+  groupObjectId: number;
+  groupAddress: string;
+}
+export type PinFn =
+  | ((wtype: string, address: string, focus?: GroupObjectFocus) => void)
+  | null;
 export const PinContext = createContext<PinFn>(null);
 
 /**

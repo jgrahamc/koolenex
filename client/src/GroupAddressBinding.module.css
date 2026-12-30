@@ -1,0 +1,13 @@
+.label {
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.4;
+  flex: 0 0 auto;
+}
+.name {
+  color: var(--text);
+  font-weight: 500;
+}
+.description {
+  color: var(--muted);
+}

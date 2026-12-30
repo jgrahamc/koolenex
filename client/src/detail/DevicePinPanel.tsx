@@ -1,4 +1,9 @@
-import { useState, useEffect, useContext } from 'react';
+import {
+  matchesSearch,
+  normalizeSearch,
+  gaSearchFields,
+} from '../searchMatch.ts';
+import { useState, useEffect, useContext, useRef } from 'react';
 import type { FeedTelegram } from './PinTelegramFeed.tsx';
 import type { PinFn } from '../contexts.ts';
 import type { ProjectFull } from '../../../shared/types.ts';
@@ -30,8 +35,17 @@ import { PinTelegramFeed } from './PinTelegramFeed.tsx';
 import { api } from '../api.ts';
 import { EditableRtfField } from '../rtf.tsx';
 import styles from './DevicePinPanel.module.css';
+import { GroupAddressBinding } from '../GroupAddressBinding.tsx';
+import {
+  displayObjectName,
+  objectChannel,
+  groupObjectsByChannel,
+} from '../groupObjectLayout.ts';
+import { useGroupObjectHighlight } from '../useGroupObjectHighlight.ts';
 
 interface DevicePinPanelProps {
+  focusCOId?: number;
+  focusGA?: string;
   COLMAP: Record<string, string>;
   dev: Device;
   devCOs: ComObjectWithDevice[];
@@ -53,6 +67,8 @@ interface DevicePinPanelProps {
 }
 
 export function DevicePinPanel({
+  focusCOId,
+  focusGA,
   COLMAP,
   dev,
   devCOs,
@@ -85,13 +101,58 @@ export function DevicePinPanel({
   const [editType, setEditType] = useState(dev.device_type || 'generic');
   const [saving, setSaving] = useState(false);
 
-  const [devTab, setDevTab] = useState(
-    () => localStorage.getItem('knx-pin-tab-device') || 'overview',
+  // A diagram link asks for one exact database object, not just its ETS number.
+  // Scope it to the current device and confirm the referenced binding still exists.
+  const focusedCO =
+    focusCOId === undefined
+      ? undefined
+      : devCOs.find(
+          (co) =>
+            co.id === focusCOId &&
+            co.device_id === dev.id &&
+            (!focusGA || coGAs(co).includes(focusGA)),
+        );
+  const targetId = focusedCO?.id;
+  const [devTab, setDevTab] = useState(() =>
+    focusCOId !== undefined
+      ? 'comobjects'
+      : localStorage.getItem('knx-pin-tab-device') || 'overview',
   );
+  const objectTableRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (focusCOId !== undefined) setDevTab('comobjects');
+  }, [focusCOId, focusGA, dev.id]);
+  useEffect(() => {
+    if (targetId === undefined || devTab !== 'comobjects') return;
+    const frame = requestAnimationFrame(() => {
+      const row = objectTableRef.current?.querySelector<HTMLTableRowElement>(
+        `tr[data-co-id="${targetId}"]`,
+      );
+      row?.scrollIntoView({ block: 'center', inline: 'nearest' });
+      row?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [targetId, focusGA, devTab]);
   const handleDevTab = (t: string) => {
     setDevTab(t);
     localStorage.setItem('knx-pin-tab-device', t);
   };
+
+  const [compactObjects, setCompactObjects] = useState(
+    () => localStorage.getItem('knx-device-objects-compact') !== 'false',
+  );
+  const toggleObjectDetails = () => {
+    const next = !compactObjects;
+    setCompactObjects(next);
+    localStorage.setItem('knx-device-objects-compact', String(next));
+  };
+  const channelGroups = groupObjectsByChannel(devCOs);
+  const rowHighlight = useGroupObjectHighlight(
+    `${activeProjectId}:${dev.id}:${devTab}:${focusGA || ''}`,
+    focusedCO && devTab === 'comobjects'
+      ? `${focusedCO.project_id}:${focusedCO.id}`
+      : undefined,
+  );
 
   const devAddr = dev.individual_address;
   useEffect(() => {
@@ -554,7 +615,7 @@ export function DevicePinPanel({
                           />
                         </TD>
                         <TD>
-                          <span className={styles.mutedText}>{g.name}</span>
+                          <GroupAddressBinding ga={g} />
                         </TD>
                         <TD>
                           <span
@@ -590,145 +651,201 @@ export function DevicePinPanel({
             {devCOs.length === 0 ? (
               <div className={styles.emptyTab}>No group objects</div>
             ) : (
-              <table className={styles.coTable}>
-                <thead>
-                  <tr>
-                    <TH className={styles.thCoNum}>#</TH>
-                    <TH className={styles.thCoChannel}>CHANNEL</TH>
-                    <TH>NAME</TH>
-                    <TH>OBJECT FUNCTION</TH>
-                    <TH className={styles.thCoDpt}>DPT</TH>
-                    <TH className={styles.thCoSizeNoWrap}>SIZE</TH>
-                    <TH className={styles.thCoFlags}>FLAGS</TH>
-                    <TH>GA</TH>
-                  </tr>
-                </thead>
-                <tbody>
-                  {devCOs.map((co, i) => (
-                    <tr key={i} className="rh">
-                      <TD>
-                        <span className={styles.dimText}>
-                          {co.object_number}
-                        </span>
-                      </TD>
-                      <TD>
-                        <span className={styles.mutedText}>{co.channel}</span>
-                      </TD>
-                      <TD>
-                        <span className={styles.normalText}>
-                          {co.name || '—'}
-                        </span>
-                      </TD>
-                      <TD>
-                        <span className={styles.mutedText}>
-                          {co.function_text || '—'}
-                        </span>
-                      </TD>
-                      <TD>
-                        <span
-                          className={styles.dimMono}
-                          title={dpt.hover(
-                            co.dpt ||
-                              coGAs(co)
-                                .map((a: string) => gaMap[a]?.dpt)
-                                .find(Boolean),
-                          )}
-                        >
-                          {dpt.display(
-                            co.dpt ||
-                              coGAs(co)
-                                .map((a: string) => gaMap[a]?.dpt)
-                                .find(Boolean),
-                          )}
-                        </span>
-                      </TD>
-                      <TD>
-                        <span className={styles.dimNoWrap}>
-                          {co.object_size}
-                        </span>
-                      </TD>
-                      <TD>
-                        <ComObjectFlagsCell
-                          co={co}
-                          onUpdateComObjectFlags={onUpdateComObjectFlags}
-                        />
-                      </TD>
-                      <TD>
-                        <span className={styles.gaCellWrap}>
-                          {coGAs(co).map((ga: string, idx: number) => (
-                            <span key={ga} className={styles.gaRow}>
-                              {onUpdateComObjectGAs && coGAs(co).length > 1 && (
-                                <span className={styles.reorderCol}>
-                                  {idx > 0 && (
-                                    <span
-                                      onClick={() =>
-                                        onUpdateComObjectGAs(co.id, {
-                                          reorder: ga,
-                                          position: idx - 1,
-                                        })
-                                      }
-                                      className={styles.reorderArrow}
-                                      title="Move up"
-                                    >
-                                      &#9650;
-                                    </span>
-                                  )}
-                                  {idx < coGAs(co).length - 1 && (
-                                    <span
-                                      onClick={() =>
-                                        onUpdateComObjectGAs(co.id, {
-                                          reorder: ga,
-                                          position: idx + 1,
-                                        })
-                                      }
-                                      className={styles.reorderArrow}
-                                      title="Move down"
-                                    >
-                                      &#9660;
-                                    </span>
-                                  )}
-                                </span>
-                              )}
-                              <PinAddr
-                                address={ga}
-                                wtype="ga"
-                                className={styles.gaPinAddr}
-                              >
-                                {ga}
-                              </PinAddr>
-                              {gaMap[ga] && (
-                                <span className={styles.gaSubName}>
-                                  {gaMap[ga].name}
-                                </span>
-                              )}
-                              {onUpdateComObjectGAs && (
-                                <span
-                                  onClick={() =>
-                                    onUpdateComObjectGAs(co.id, { remove: ga })
-                                  }
-                                  title="Remove GA"
-                                  className={styles.gaRemoveBtn}
-                                >
-                                  &#10005;
-                                </span>
-                              )}
+              <>
+                <div className={styles.objectTableToolbar}>
+                  <button
+                    type="button"
+                    className={styles.detailsToggle}
+                    aria-expanded={!compactObjects}
+                    onClick={toggleObjectDetails}
+                  >
+                    {compactObjects ? '▸ Details' : '▾ Compact'}
+                  </button>
+                </div>
+                {focusCOId !== undefined && !focusedCO && (
+                  <div className={styles.focusMissing} role="status">
+                    The linked group object is no longer available for this
+                    device.
+                  </div>
+                )}
+                <div className={styles.coTableScroll} ref={objectTableRef}>
+                  <table className={styles.coTable}>
+                    <thead>
+                      <tr>
+                        <TH className={styles.thCoNum}>#</TH>
+                        <TH className={styles.thBinding}>GA / BINDING</TH>
+                        <TH>NAME</TH>
+                        {!compactObjects && (
+                          <>
+                            <TH className={styles.thCoChannel}>CHANNEL</TH>
+                            <TH>OBJECT FUNCTION</TH>
+                            <TH className={styles.thCoDpt}>DPT</TH>
+                            <TH className={styles.thCoSizeNoWrap}>SIZE</TH>
+                            <TH className={styles.thCoFlags}>FLAGS</TH>
+                          </>
+                        )}
+                      </tr>
+                    </thead>
+                    {channelGroups.map(({ channel, objects }) => (
+                      <tbody key={channel}>
+                        <tr className={styles.channelSeparator}>
+                          <th colSpan={compactObjects ? 3 : 8} scope="rowgroup">
+                            {channel || 'No channel'}
+                            <span className={styles.channelCount}>
+                              {objects.length}{' '}
+                              {objects.length === 1 ? 'object' : 'objects'}
                             </span>
-                          ))}
-                          {onUpdateComObjectGAs && (
-                            <ComObjectGAAdder
-                              co={co}
-                              gaMap={gaMap}
-                              onAdd={(ga: string) =>
-                                onUpdateComObjectGAs(co.id, { add: ga })
-                              }
-                            />
-                          )}
-                        </span>
-                      </TD>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                          </th>
+                        </tr>
+                        {objects.map((co) => (
+                          <tr key={co.id} {...rowHighlight(co)}>
+                            <TD>
+                              <span className={styles.dimText}>
+                                {co.object_number}
+                              </span>
+                            </TD>
+                            <TD className={styles.bindingCell}>
+                              <span className={styles.gaCellWrap}>
+                                {coGAs(co).map((ga: string, idx: number) => (
+                                  <span
+                                    key={ga}
+                                    className={`${styles.gaRow}${co.id === targetId && ga === focusGA ? ' ' + styles.focusBinding : ''}`}
+                                    data-focused-ga={
+                                      co.id === targetId && ga === focusGA
+                                        ? ga
+                                        : undefined
+                                    }
+                                  >
+                                    {onUpdateComObjectGAs &&
+                                      coGAs(co).length > 1 && (
+                                        <span className={styles.reorderCol}>
+                                          {idx > 0 && (
+                                            <span
+                                              onClick={() =>
+                                                onUpdateComObjectGAs(co.id, {
+                                                  reorder: ga,
+                                                  position: idx - 1,
+                                                })
+                                              }
+                                              data-co-control=""
+                                              className={styles.reorderArrow}
+                                              title="Move up"
+                                            >
+                                              &#9650;
+                                            </span>
+                                          )}
+                                          {idx < coGAs(co).length - 1 && (
+                                            <span
+                                              onClick={() =>
+                                                onUpdateComObjectGAs(co.id, {
+                                                  reorder: ga,
+                                                  position: idx + 1,
+                                                })
+                                              }
+                                              data-co-control=""
+                                              className={styles.reorderArrow}
+                                              title="Move down"
+                                            >
+                                              &#9660;
+                                            </span>
+                                          )}
+                                        </span>
+                                      )}
+                                    <PinAddr
+                                      address={ga}
+                                      wtype="ga"
+                                      className={styles.gaPinAddr}
+                                    >
+                                      {ga}
+                                    </PinAddr>
+                                    <GroupAddressBinding ga={gaMap[ga]} />
+                                    {onUpdateComObjectGAs && (
+                                      <span
+                                        onClick={() =>
+                                          onUpdateComObjectGAs(co.id, {
+                                            remove: ga,
+                                          })
+                                        }
+                                        title="Remove GA"
+                                        data-co-control=""
+                                        className={styles.gaRemoveBtn}
+                                      >
+                                        &#10005;
+                                      </span>
+                                    )}
+                                  </span>
+                                ))}
+                                {onUpdateComObjectGAs && (
+                                  <ComObjectGAAdder
+                                    co={co}
+                                    gaMap={gaMap}
+                                    onAdd={(ga: string) =>
+                                      onUpdateComObjectGAs(co.id, { add: ga })
+                                    }
+                                  />
+                                )}
+                              </span>
+                            </TD>
+                            <TD className={styles.objectNameCell}>
+                              <span
+                                className={styles.normalText}
+                                title={co.function_text || undefined}
+                              >
+                                {displayObjectName(co.name) || '—'}
+                              </span>
+                            </TD>
+                            {!compactObjects && (
+                              <>
+                                <TD>
+                                  <span className={styles.mutedText}>
+                                    {objectChannel(co)}
+                                  </span>
+                                </TD>
+                                <TD>
+                                  <span className={styles.mutedText}>
+                                    {displayObjectName(co.function_text) || '—'}
+                                  </span>
+                                </TD>
+                                <TD>
+                                  <span
+                                    className={styles.dimMono}
+                                    title={dpt.hover(
+                                      co.dpt ||
+                                        coGAs(co)
+                                          .map((a: string) => gaMap[a]?.dpt)
+                                          .find(Boolean),
+                                    )}
+                                  >
+                                    {dpt.display(
+                                      co.dpt ||
+                                        coGAs(co)
+                                          .map((a: string) => gaMap[a]?.dpt)
+                                          .find(Boolean),
+                                    )}
+                                  </span>
+                                </TD>
+                                <TD>
+                                  <span className={styles.dimNoWrap}>
+                                    {co.object_size}
+                                  </span>
+                                </TD>
+                                <TD>
+                                  <ComObjectFlagsCell
+                                    co={co}
+                                    onUpdateComObjectFlags={
+                                      onUpdateComObjectFlags
+                                    }
+                                  />
+                                </TD>
+                              </>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                    ))}
+                  </table>
+                </div>
+              </>
             )}
           </>
         )}
@@ -767,6 +884,7 @@ function ComObjectGAAdder({ co, gaMap, onAdd }: ComObjectGAAdderProps) {
     return (
       <span
         onClick={() => setOpen(true)}
+        data-co-control=""
         className={styles.gaLinkBtn}
         title="Link group address"
       >
@@ -777,17 +895,15 @@ function ComObjectGAAdder({ co, gaMap, onAdd }: ComObjectGAAdderProps) {
 
   const existing = new Set(coGAs(co));
   const allGAs = Object.values(gaMap);
-  const sq = search.toLowerCase();
-  const filtered = allGAs
-    .filter(
-      (g) =>
-        !existing.has(g.address) &&
-        (g.address.includes(sq) || (g.name || '').toLowerCase().includes(sq)),
-    )
-    .slice(0, 15);
+  const sq = normalizeSearch(search);
+  const availableGAs = allGAs.filter(
+    (g) => !existing.has(g.address) && matchesSearch(sq, ...gaSearchFields(g)),
+  );
+  // Limit only the empty-query suggestions, never hide matching search results.
+  const filtered = sq ? availableGAs : availableGAs.slice(0, 15);
 
   return (
-    <div className={styles.gaAdderWrap}>
+    <div data-co-control="" className={styles.gaAdderWrap}>
       <div className={styles.gaAdderRow}>
         <input
           value={search}
@@ -888,7 +1004,7 @@ function ComObjectFlagsCell({
   }
 
   return (
-    <span className={styles.flagsCellWrap}>
+    <span data-co-control="" className={styles.flagsCellWrap}>
       <span
         onClick={() => setOpen((o) => !o)}
         className={styles.flagsCellClickable}

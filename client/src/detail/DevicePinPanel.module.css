@@ -711,3 +711,65 @@
   color: var(--dim);
   flex-shrink: 0;
 }
+
+/* Prioritize bindings; the horizontal fallback preserves even exceptionally long ETS descriptions. */
+.objectTableToolbar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 5px 0;
+}
+.detailsToggle {
+  cursor: pointer;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 10px;
+}
+.coTableScroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.coTable .thBinding {
+  width: 65%;
+}
+.bindingCell {
+  white-space: nowrap;
+}
+.objectNameCell {
+  overflow-wrap: anywhere;
+  min-width: 75px;
+}
+.channelSeparator th {
+  padding: 7px 10px;
+  text-align: left;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border-top: 2px solid var(--border2);
+  border-bottom: 1px solid var(--border);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 11px;
+}
+.channelCount {
+  margin-left: 10px;
+  font-size: 9px;
+  font-weight: normal;
+  color: var(--muted);
+}
+.gaRow {
+  white-space: nowrap;
+}
+
+/* The exact source GA is distinct from the otherwise ordinary row highlight. */
+.focusBinding {
+  background: var(--accent-15);
+  outline: 1px solid var(--accent-40);
+  border-radius: 3px;
+}
+.focusMissing {
+  color: var(--amber);
+  font-size: 11px;
+  padding: 6px 0;
+}

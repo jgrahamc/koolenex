@@ -109,3 +109,24 @@
 .clickableNode {
   cursor: pointer;
 }
+
+/* Exact linked communication-object navigation inside each hardware card. */
+.objectTarget {
+  cursor: pointer;
+  outline: none;
+}
+.objectTargetRect {
+  fill: var(--surface);
+  stroke: var(--accent-40);
+  stroke-width: 1;
+}
+.objectTarget:hover .objectTargetRect,
+.objectTarget:focus-visible .objectTargetRect {
+  fill: var(--accent-18);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+.objectTargetLabel {
+  fill: var(--text);
+  pointer-events: none;
+}

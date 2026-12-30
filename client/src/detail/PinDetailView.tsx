@@ -13,7 +13,7 @@ import type {
   ProjectFull,
   EnrichedGA,
 } from '../../../shared/types.ts';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { localizedModel } from '../dpt.ts';
 import {
   PinContext,
@@ -817,6 +817,16 @@ interface PinDetailViewProps {
 
 export function PinDetailView({ pinKey }: PinDetailViewProps) {
   const { projectData: data, activeProjectId } = useAppData();
+  const { search } = useLocation();
+  const focusParams = new URLSearchParams(search);
+  const requestedCO = focusParams.get('co');
+  const focusCOId =
+    requestedCO &&
+    /^\d+$/.test(requestedCO) &&
+    Number.isSafeInteger(Number(requestedCO))
+      ? Number(requestedCO)
+      : undefined;
+  const focusGA = focusParams.get('ga') || undefined;
   const { busStatus, telegrams } = useLiveData();
   const {
     updateGA: onUpdateGA,
@@ -925,6 +935,8 @@ export function PinDetailView({ pinKey }: PinDetailViewProps) {
       );
       content = (
         <DevicePinPanel
+          focusCOId={focusCOId}
+          focusGA={focusGA}
           COLMAP={COLMAP}
           dev={dev}
           devCOs={devCOs}
