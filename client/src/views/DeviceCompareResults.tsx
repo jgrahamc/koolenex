@@ -1,3 +1,4 @@
+import { matchesSearch, normalizeSearch } from '../searchMatch.ts';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { Btn, Badge, SearchBox, Empty } from '../primitives.tsx';
 import { DeviceTypeIcon } from '../icons.tsx';
@@ -259,7 +260,7 @@ export function DeviceCompareResults({
     setRowFilter(hasMismatch ? 'differ' : 'match');
     setOnlyNamed(!hasMismatch);
   }, [decoded, device, cacheEntry]);
-  const q = search.trim().toLowerCase();
+  const q = normalizeSearch(search);
   const filtered = useMemo(
     () =>
       (decoded ?? []).filter((d) => {
@@ -267,11 +268,7 @@ export function DeviceCompareResults({
         if (rowFilter === 'match' && d.match !== true) return false;
         if (onlyNamed && d.label === d.key) return false;
         if (!q) return true;
-        return (
-          d.label.toLowerCase().includes(q) ||
-          d.section.toLowerCase().includes(q) ||
-          d.group.toLowerCase().includes(q)
-        );
+        return matchesSearch(q, d.label, d.section, d.group);
       }),
     [decoded, rowFilter, onlyNamed, q],
   );

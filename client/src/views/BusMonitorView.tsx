@@ -1,4 +1,9 @@
 import {
+  matchesSearch,
+  normalizeSearch,
+  gaSearchFields,
+} from '../searchMatch.ts';
+import {
   useState,
   useEffect,
   useRef,
@@ -348,16 +353,15 @@ export function BusMonitorView() {
     : telegrams;
   const newCount = paused ? telegrams.length - (snapshot?.length || 0) : 0;
 
+  const searchText = normalizeSearch(filter);
   const filtered = displayTelegrams.filter((t) => {
     if (filterType !== 'all' && !t.type?.includes(filterType)) return false;
-    const s = filter.toLowerCase();
-    if (!s) return true;
-    const gaName = gaMap[t.dst ?? '']?.name || '';
-    return (
-      t.src?.includes(s) ||
-      t.dst?.includes(s) ||
-      t.type?.toLowerCase().includes(s) ||
-      gaName.toLowerCase().includes(s)
+    return matchesSearch(
+      searchText,
+      t.src,
+      t.dst,
+      t.type,
+      ...gaSearchFields(gaMap[t.dst ?? '']),
     );
   });
 

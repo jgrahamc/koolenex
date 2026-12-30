@@ -1,3 +1,4 @@
+import { matchesSearch, normalizeSearch } from '../searchMatch.ts';
 import { useState, useEffect, useMemo, useRef, useContext } from 'react';
 import type { CatalogSection, CatalogItem } from '../../../shared/types.ts';
 import { useLocation } from 'react-router-dom';
@@ -105,7 +106,7 @@ export function CatalogView() {
   const toggleSection = (id: string) =>
     setExpandedSections((prev) => ({ ...prev, [id]: !prev[id] }));
 
-  const sq = search.toLowerCase();
+  const sq = normalizeSearch(search);
 
   const { mfrGroups, filteredItemCount } = useMemo(() => {
     if (!catalog)
@@ -116,12 +117,15 @@ export function CatalogView() {
     const { sections = [], items = [] } = catalog;
 
     const filteredItems = sq
-      ? items.filter(
-          (i) =>
-            i.name.toLowerCase().includes(sq) ||
-            i.order_number.toLowerCase().includes(sq) ||
-            i.manufacturer.toLowerCase().includes(sq) ||
-            i.description.toLowerCase().includes(sq),
+      ? items.filter((i) =>
+          matchesSearch(
+            sq,
+            i.name,
+            i.order_number,
+            i.manufacturer,
+            i.description,
+            'app_ref' in i && typeof i.app_ref === 'string' ? i.app_ref : '',
+          ),
         )
       : items;
 

@@ -1,3 +1,9 @@
+import {
+  matchesSearch,
+  normalizeSearch,
+  gaSearchFields,
+  searchFieldRank,
+} from './searchMatch.ts';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import type { ProjectFull } from '../../shared/types.ts';
 import styles from './search.module.css';
@@ -56,26 +62,35 @@ export function GlobalSearch({ projectData, onPin }: GlobalSearchProps) {
   }, []);
 
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeSearch(query);
     if (!q || !projectData) return [];
     const { devices = [], gas = [], spaces = [] } = projectData;
     const r: SearchResult[] = [];
-
+    // A precise KNX address or hardware identifier wins; otherwise prioritize
+    // names/phrases over metadata-only matches, without omitting any match.
+    const rank = (
+      name: string,
+      address: string,
+      ...other: (string | null | undefined)[]
+    ) => {
+      const exactAddress = searchFieldRank(q, address);
+      return (
+        (exactAddress === 4 ? 1000 : exactAddress * 20) +
+        searchFieldRank(q, name) * 50 +
+        Math.max(0, ...other.map((field) => searchFieldRank(q, field) * 10))
+      );
+    };
     for (const d of devices) {
-      const addrMatch = d.individual_address?.toLowerCase().includes(q);
-      const nameMatch = d.name?.toLowerCase().includes(q);
-      const mfgMatch = d.manufacturer?.toLowerCase().includes(q);
-      const orderMatch = d.order_number?.toLowerCase().includes(q);
-      const serialMatch = d.serial_number?.toLowerCase().includes(q);
-      const modelMatch = d.model?.toLowerCase().includes(q);
-      if (
-        addrMatch ||
-        nameMatch ||
-        mfgMatch ||
-        orderMatch ||
-        serialMatch ||
-        modelMatch
-      ) {
+      const meta = [
+        d.manufacturer,
+        d.order_number,
+        d.serial_number,
+        d.model,
+        d.description,
+        d.device_type,
+        d.status,
+      ];
+      if (matchesSearch(q, d.individual_address, d.name, ...meta)) {
         r.push({
           type: 'device',
           wtype: 'device',
@@ -86,16 +101,17 @@ export function GlobalSearch({ projectData, onPin }: GlobalSearchProps) {
             .filter(Boolean)
             .join(' · '),
           score:
-            (mfgMatch || orderMatch || serialMatch ? 2 : 0) +
-            (addrMatch ? 1 : 0),
+            rank(d.name, d.individual_address, ...meta) +
+            ([d.order_number, d.serial_number, d.model].some(
+              (v) => searchFieldRank(q, v) === 4,
+            )
+              ? 250
+              : 0),
         });
       }
     }
     for (const g of gas) {
-      if (
-        g.address?.toLowerCase().includes(q) ||
-        g.name?.toLowerCase().includes(q)
-      ) {
+      if (matchesSearch(q, ...gaSearchFields(g))) {
         r.push({
           type: 'ga',
           wtype: 'ga',
@@ -103,12 +119,20 @@ export function GlobalSearch({ projectData, onPin }: GlobalSearchProps) {
           primary: g.address,
           secondary: g.name,
           tertiary: g.dpt || '',
-          score: 0,
+          score: rank(
+            g.name,
+            g.address,
+            g.dpt,
+            g.description,
+            g.comment,
+            g.main_group_name,
+            g.middle_group_name,
+          ),
         });
       }
     }
     for (const s of spaces) {
-      if (s.name?.toLowerCase().includes(q)) {
+      if (matchesSearch(q, s.name, s.type)) {
         r.push({
           type: 'space',
           wtype: 'space',
@@ -116,18 +140,29 @@ export function GlobalSearch({ projectData, onPin }: GlobalSearchProps) {
           primary: s.name,
           secondary: s.type,
           tertiary: '',
-          score: 0,
+          score: rank(s.name, ''),
         });
       }
     }
-    r.sort((a, b) => (b.score || 0) - (a.score || 0));
-    return r.slice(0, 12);
+    r.sort(
+      (a, b) =>
+        b.score - a.score ||
+        a.secondary.localeCompare(b.secondary, undefined, { numeric: true }) ||
+        a.primary.localeCompare(b.primary, undefined, { numeric: true }),
+    );
+    return r;
   }, [query, projectData]);
 
-  // Reset highlight when results change
+  // Reset highlight when results change; keep keyboard selection visible.
   useEffect(() => {
     setHilite(0);
   }, [results]);
+  useEffect(() => {
+    if (open)
+      containerRef.current
+        ?.querySelector('[data-search-active="true"]')
+        ?.scrollIntoView({ block: 'nearest' });
+  }, [hilite, open, results]);
 
   const handleSelect = (r: SearchResult) => {
     onPin(r.wtype, r.address);
@@ -200,7 +235,10 @@ export function GlobalSearch({ projectData, onPin }: GlobalSearchProps) {
         <div className={styles.dropdown}>
           {results.map((r, i) => (
             <div
-              key={i}
+              key={`${r.type}:${r.address}`}
+              data-search-active={i === hilite ? 'true' : undefined}
+              data-search-type={r.type}
+              data-search-address={r.address}
               onMouseDown={(e) => {
                 e.preventDefault();
                 handleSelect(r);
@@ -223,7 +261,9 @@ export function GlobalSearch({ projectData, onPin }: GlobalSearchProps) {
               >
                 {r.primary}
               </span>
-              <span className={styles.resultName}>{r.secondary}</span>
+              <span className={styles.resultName} title={r.secondary}>
+                {r.secondary}
+              </span>
               {r.tertiary && (
                 <span className={styles.resultTertiary}>{r.tertiary}</span>
               )}

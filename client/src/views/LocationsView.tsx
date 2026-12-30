@@ -1,3 +1,4 @@
+import { matchesSearch, normalizeSearch } from '../searchMatch.ts';
 import { useState, useContext } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { STATUS_COLOR, I18nCtx } from '../theme.ts';
@@ -117,28 +118,21 @@ export function LocationsView() {
     n.devs.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  const sq = search.toLowerCase();
-  const matchesSearch = (node: SpaceNode): boolean => {
+  const sq = normalizeSearch(search);
+  const searchDevice = (d: Device) =>
+    matchesSearch(sq, d.name, d.individual_address);
+  const matchesSpace = (node: SpaceNode): boolean => {
     if (!sq) return true;
-    if (node.name.toLowerCase().includes(sq)) return true;
-    if (
-      node.devs.some(
-        (d) =>
-          d.name.toLowerCase().includes(sq) ||
-          d.individual_address.includes(sq),
-      )
-    )
-      return true;
-    return node.children.some((c) => matchesSearch(c));
+    if (matchesSearch(sq, node.name)) return true;
+    if (node.devs.some(searchDevice)) return true;
+    return node.children.some((c) => matchesSpace(c));
   };
 
   const exportLocCSV = () => {
     const allDevs = devices.filter(
       (d) =>
         (filterStatus === 'all' || d.status === filterStatus) &&
-        (!sq ||
-          d.name.toLowerCase().includes(sq) ||
-          d.individual_address.includes(sq)),
+        searchDevice(d),
     );
     dlCSV(
       'koolenex-locations.csv',
@@ -159,7 +153,7 @@ export function LocationsView() {
   };
 
   const renderSpace = (node: SpaceNode, depth: number): React.ReactNode => {
-    if (!matchesSearch(node)) return null;
+    if (!matchesSpace(node)) return null;
     // String, not the raw numeric id: the collapsed set is persisted to
     // localStorage as JSON and comes back as strings, and its own default
     // (every child space collapsed) is built with String(s.id). Passing the
@@ -170,9 +164,7 @@ export function LocationsView() {
     const filteredDevs = node.devs.filter(
       (d) =>
         (filterStatus === 'all' || d.status === filterStatus) &&
-        (!sq ||
-          d.name.toLowerCase().includes(sq) ||
-          d.individual_address.includes(sq)),
+        searchDevice(d),
     );
     return (
       <div key={`sp-${node.id}`}>
@@ -462,9 +454,7 @@ export function LocationsView() {
     .filter(
       (d) =>
         (filterStatus === 'all' || d.status === filterStatus) &&
-        (!sq ||
-          d.name.toLowerCase().includes(sq) ||
-          d.individual_address.includes(sq)),
+        searchDevice(d),
     );
 
   return (
