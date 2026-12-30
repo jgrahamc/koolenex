@@ -92,13 +92,10 @@ export function CatalogView() {
   };
 
   const handleAddFromCatalog = (item: CatalogItem) => {
-    // order_number/product_ref are deliberately not passed: AddDeviceModal
-    // looks both up from the catalog entry for the chosen manufacturer and
-    // model, and never read them from `defaults` - passing them here was
-    // dead data.
     setAddDefaults({
       manufacturer: item.manufacturer,
       model: item.model || item.name,
+      catalogItem: item,
     });
   };
 
@@ -246,6 +243,11 @@ export function CatalogView() {
                         {item.order_number}
                       </span>
                     )}
+                    {item.app_ref && (
+                      <span className={styles.orderNum} title={item.app_ref}>
+                        {item.app_ref}
+                      </span>
+                    )}
                     <span
                       onClick={() => handleAddFromCatalog(item)}
                       className={`bg ${styles.addBadge}`}
@@ -344,7 +346,11 @@ export function CatalogView() {
         <AddDeviceModal
           data={data}
           defaults={addDefaults}
-          onAdd={onAddDevice}
+          onAdd={async (body) => {
+            const device = await onAddDevice(body);
+            if (device) load();
+            return device;
+          }}
           onClose={() => setAddDefaults(null)}
         />
       )}

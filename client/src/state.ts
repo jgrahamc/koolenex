@@ -277,7 +277,10 @@ export type Action =
   | { type: 'DELETE_TOPOLOGY'; id: number }
   | { type: 'DELETE_GA'; id: number }
   | { type: 'ADD_GA'; ga: EnrichedGA }
-  | { type: 'ADD_DEVICE'; device: Device }
+  | {
+      type: 'ADD_DEVICE';
+      device: Device & { comObjects?: ComObjectWithDevice[] };
+    }
   | { type: 'DELETE_DEVICE'; id: number }
   | {
       type: 'PATCH_COMOBJECT';
@@ -525,15 +528,38 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case 'ADD_DEVICE': {
       if (!state.projectData) return state;
-      const devices = [...state.projectData.devices, action.device];
-      return { ...state, projectData: { ...state.projectData, devices } };
+      const { comObjects: addedObjects = [], ...device } = action.device;
+      const devices = [...state.projectData.devices, device];
+      const comObjects = [...state.projectData.comObjects, ...addedObjects];
+      return {
+        ...state,
+        projectData: { ...state.projectData, devices, comObjects },
+      };
     }
     case 'DELETE_DEVICE': {
       if (!state.projectData) return state;
       const devices = state.projectData.devices.filter(
         (d) => d.id !== action.id,
       );
-      return { ...state, projectData: { ...state.projectData, devices } };
+      const comObjects = state.projectData.comObjects.filter(
+        (c) => c.device_id !== action.id,
+      );
+      const { deviceGAMap, gaDeviceMap } = buildGAMaps(comObjects);
+      const gas = state.projectData.gas.map((g) => ({
+        ...g,
+        devices: gaDeviceMap[g.address] || [],
+      }));
+      return {
+        ...state,
+        projectData: {
+          ...state.projectData,
+          devices,
+          comObjects,
+          deviceGAMap,
+          gaDeviceMap,
+          gas,
+        },
+      };
     }
     case 'PATCH_COMOBJECT': {
       if (!state.projectData) return state;

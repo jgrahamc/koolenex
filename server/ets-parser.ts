@@ -34,6 +34,7 @@ import { buildAppIndex } from './ets-app.ts';
 import type { AppIndex, HwInfo, ParamModel } from './ets-app.ts';
 import { parseMfrNames, parseHardware, parseCatalog } from './ets-hardware.ts';
 import type { CatalogSection, CatalogItem } from './ets-hardware.ts';
+import type { CatalogDefaultObject } from './ets-app.ts';
 
 // Re-export for backward compatibility — these are the public API symbols
 // that external modules import from ets-parser.ts.
@@ -204,6 +205,60 @@ export const ordChildNodes = (
   const c = tag ? el?.[tag] : null;
   return Array.isArray(c) ? (c as OrdXmlNode[]) : [];
 };
+
+// Evaluate a fresh application using exactly the default evaluator used for
+// imported unlinked objects. No links, parameter overrides or serial are
+// copied from another installed device.
+export function buildCatalogDefaults(idx: AppIndex): CatalogDefaultObject[] {
+  const { activeCorefsByObjNum } = idx.evalDynamic((key) =>
+    idx.getDefault(key),
+  );
+  const result: CatalogDefaultObject[] = [];
+  for (const [objectNumber, entries] of activeCorefsByObjNum) {
+    let merged: ReturnType<AppIndex['resolveCoRefById']> = null;
+    let channel = '';
+    for (const { corId, channel: ch } of entries) {
+      const row = idx.resolveCoRefById(corId);
+      if (!row) throw Error('Unresolved active communication object: ' + corId);
+      if (ch) channel = ch;
+      if (!merged) merged = { ...row };
+      else {
+        for (const field of [
+          'name',
+          'function_text',
+          'dpt',
+          'objectSize',
+        ] as const) {
+          if (row[field]) merged[field] = row[field];
+        }
+      }
+    }
+    if (!merged) continue;
+    result.push({
+      object_number: objectNumber,
+      channel: channel || merged.channel,
+      name: merged.name || merged.function_text || 'Object ' + objectNumber,
+      function_text: merged.function_text,
+      dpt: merged.dpt,
+      object_size: merged.objectSize,
+      flags: buildFlags({ ...merged, u: merged.update }),
+      direction:
+        merged.tx && !merged.write
+          ? 'output'
+          : !merged.tx && merged.write
+            ? 'input'
+            : 'both',
+      read_on_init: +merged.readOnInit,
+      priority: merged.priority,
+      read: +merged.read,
+      write: +merged.write,
+      comm: +merged.comm,
+      tx: +merged.tx,
+      upd: +merged.update,
+    });
+  }
+  return result.sort((a, b) => a.object_number - b.object_number);
+}
 
 // ─── Parsed output record types ──────────────────────────────────────────────
 interface ParsedDevice {
@@ -479,7 +534,7 @@ export function parseKnxproj(
   // ── Hardware lookup ────────────────────────────────────────────────────────
   const tHw = Date.now();
   logger.info('ets', 'parseHardware start');
-  const { hwByProd, hwByH2P } = parseHardware(entries, mfrById);
+  const { hwByProd, hwByH2P, appRefsByH2P } = parseHardware(entries, mfrById);
   logger.info('ets', 'parseHardware done', {
     ms: Date.now() - tHw,
     products: Object.keys(hwByProd).length,
@@ -494,6 +549,7 @@ export function parseKnxproj(
     mfrById,
     hwByProd,
     hwByH2P,
+    appRefsByH2P,
   );
   logger.info('ets', 'parseCatalog done', {
     ms: Date.now() - tCat,
@@ -1309,6 +1365,17 @@ export function parseKnxproj(
       if (m) {
         // Also attach loadProcedures so the client/downloader can use them
         m.loadProcedures = idx.loadProcedures || [];
+        // A catalog item has no ETS DeviceInstance. Cache only the declared
+        // default dynamic objects as a reviewable project draft, never as
+        // evidence of actual device programming or of a complete ETS image.
+        try {
+          m.catalogDefaults = buildCatalogDefaults(idx);
+        } catch (e) {
+          logger.warn('ets', 'catalog default evaluation failed', {
+            appId: aid,
+            error: (e as Error).message,
+          });
+        }
         // Object 3 (Group Object Table) real buffer size - see
         // ParamModel.groupObjectTableSize's doc comment (ets-app.ts) for the
         // real-hardware-verified formula. 0 maxComObjectNumber (an app with

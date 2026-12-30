@@ -245,6 +245,7 @@ export async function init(
   migrate('devices', 'space_id', 'INTEGER');
   migrate('devices', 'parameters', "TEXT DEFAULT '[]'");
   migrate('devices', 'app_ref', "TEXT DEFAULT ''");
+  migrate('devices', 'catalog_item_id', "TEXT DEFAULT ''");
   migrate('devices', 'param_values', "TEXT DEFAULT '{}'");
   migrate('spaces', 'usage_id', "TEXT DEFAULT ''");
   migrate('devices', 'model_translations', "TEXT DEFAULT '{}'");
@@ -268,6 +269,7 @@ export async function init(
   // get 0.
   migrate('devices', 'has_address', 'INTEGER DEFAULT 1');
   migrate('catalog_items', 'model', "TEXT DEFAULT ''");
+  migrate('catalog_items', 'app_ref', "TEXT DEFAULT ''");
   migrate('catalog_items', 'bus_current', 'INTEGER DEFAULT 0');
   migrate('catalog_items', 'width_mm', 'REAL DEFAULT 0');
   migrate('catalog_items', 'is_power_supply', 'INTEGER DEFAULT 0');
@@ -402,6 +404,7 @@ export async function init(
       section_id   TEXT DEFAULT '',
       product_ref  TEXT DEFAULT '',
       h2p_ref      TEXT DEFAULT '',
+      app_ref      TEXT DEFAULT '',
       order_number TEXT DEFAULT '',
       manufacturer TEXT DEFAULT '',
       mfr_id       TEXT DEFAULT '',

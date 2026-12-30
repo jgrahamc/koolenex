@@ -432,7 +432,7 @@ export function insertCatalog(
   }
   for (const item of catalogItems || []) {
     run(
-      'INSERT OR REPLACE INTO catalog_items (id,project_id,name,number,description,section_id,product_ref,h2p_ref,order_number,manufacturer,mfr_id,model,bus_current,width_mm,is_power_supply,is_coupler,is_rail_mounted) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      'INSERT OR REPLACE INTO catalog_items (id,project_id,name,number,description,section_id,product_ref,h2p_ref,app_ref,order_number,manufacturer,mfr_id,model,bus_current,width_mm,is_power_supply,is_coupler,is_rail_mounted) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
       [
         item.id,
         projectId,
@@ -442,6 +442,7 @@ export function insertCatalog(
         item.section_id || '',
         item.product_ref || '',
         item.h2p_ref || '',
+        item.app_ref || '',
         item.order_number || '',
         item.manufacturer || '',
         item.mfr_id || '',

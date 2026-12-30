@@ -16,7 +16,14 @@ import {
   getPendingChangesFull,
 } from './shared.ts';
 import type { PendingChangeInput } from './shared.ts';
-import type { Device } from '../../shared/types.ts';
+import type {
+  CatalogItem,
+  ComObjectWithDevice,
+  Device,
+} from '../../shared/types.ts';
+import { inferType } from '../ets-parser.ts';
+import { parseIA, formatIA } from '../../shared/address.ts';
+import type { CatalogDefaultObject } from '../ets-app.ts';
 
 const router = express.Router();
 const upload = multer({
@@ -44,6 +51,7 @@ router.post('/projects/:id/devices', (req: Request, res: Response): void => {
       order_number: z.string().optional(),
       serial_number: z.string().optional(),
       product_ref: z.string().optional(),
+      catalog_item_id: z.string().min(1).optional(),
       area: z.number().int().min(0).max(15).optional(),
       line: z.number().int().min(0).max(15).optional(),
       device_type: z.string().optional(),
@@ -54,36 +62,171 @@ router.post('/projects/:id/devices', (req: Request, res: Response): void => {
     }),
   );
   const pid = paramId(req, 'id');
-  const { lastInsertRowid } = db.run(
-    `
-    INSERT OR REPLACE INTO devices
-    (project_id,individual_address,name,description,comment,manufacturer,model,order_number,serial_number,product_ref,area,line,device_type,status,last_modified,last_download,app_number,app_version,space_id,medium,area_name,line_name)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [
-      pid,
-      b.individual_address,
-      b.name || b.individual_address,
-      b.description || '',
-      b.comment || '',
-      b.manufacturer || '',
-      b.model || '',
-      b.order_number || '',
-      b.serial_number || '',
-      b.product_ref || '',
-      b.area || 1,
-      b.line || 1,
-      b.device_type || 'generic',
-      'unassigned',
-      '',
-      '',
-      '',
-      '',
-      b.space_id || null,
-      b.medium || 'TP',
-      b.area_name || '',
-      b.line_name || '',
-    ],
-  );
+  // The chosen catalog row carries an exact product and application revision.
+  // Never look up by model/name, or accept an arbitrary app_ref from a client.
+  const item = b.catalog_item_id
+    ? db.get<CatalogItem>(
+        'SELECT * FROM catalog_items WHERE project_id=? AND id=?',
+        [pid, b.catalog_item_id],
+      )
+    : null;
+  if (b.catalog_item_id && !item) {
+    res.status(404).json({ error: 'Catalog item not found in this project' });
+    return;
+  }
+  if (
+    db.get(
+      'SELECT id FROM devices WHERE project_id=? AND individual_address=?',
+      [pid, b.individual_address],
+    )
+  ) {
+    res.status(409).json({ error: 'Individual address already exists' });
+    return;
+  }
+  const ia = parseIA(b.individual_address);
+  if (
+    item &&
+    (!ia ||
+      formatIA(ia) !== b.individual_address ||
+      (b.area != null && b.area !== ia.area) ||
+      (b.line != null && b.line !== ia.line))
+  ) {
+    res
+      .status(400)
+      .json({ error: 'Invalid or inconsistent individual address' });
+    return;
+  }
+
+  const appRef = item?.app_ref || '';
+  let defaults: CatalogDefaultObject[] = [];
+  if (item) {
+    if (item.h2p_ref && !appRef && !item.is_power_supply) {
+      res.status(409).json({
+        error:
+          'Catalog item has no unambiguous declared application program. Import the original .knxprod again; multiple application programs require explicit selection in ETS.',
+      });
+      return;
+    }
+    if (appRef) {
+      // Only a model matching the exact declared app ID is eligible. Old
+      // cached models without a default object snapshot require re-import.
+      try {
+        if (!/^[a-zA-Z0-9_-]+$/.test(appRef)) throw Error('invalid app id');
+        const parsed = JSON.parse(
+          fs.readFileSync(path.join(APPS_DIR, appRef + '.json'), 'utf8'),
+        );
+        const snapshot = z
+          .array(
+            z.object({
+              object_number: z.number().int().nonnegative(),
+              channel: z.string(),
+              name: z.string(),
+              function_text: z.string(),
+              dpt: z.string(),
+              object_size: z.string(),
+              flags: z.string(),
+              direction: z.enum(['input', 'output', 'both']),
+              read_on_init: z.number().int().min(0).max(1),
+              priority: z.enum(['low', 'alarm', 'high', 'system']),
+              read: z.number().int().min(0).max(1),
+              write: z.number().int().min(0).max(1),
+              comm: z.number().int().min(0).max(1),
+              tx: z.number().int().min(0).max(1),
+              upd: z.number().int().min(0).max(1),
+            }),
+          )
+          .parse(parsed.catalogDefaults);
+        if (
+          parsed.appId !== appRef ||
+          new Set(snapshot.map((o) => o.object_number)).size !== snapshot.length
+        )
+          throw Error('app or object identity mismatch');
+        defaults = snapshot;
+      } catch {
+        res.status(409).json({
+          error:
+            'The exact application model or its default objects are unavailable. Import the matching .knxprod again.',
+        });
+        return;
+      }
+    }
+  }
+  const name = b.name || item?.name || b.individual_address;
+  const model = item ? item.model || item.name : b.model || '';
+  const manufacturer = item ? item.manufacturer : b.manufacturer || '';
+  const productRef = item ? item.product_ref : b.product_ref || '';
+  const deviceType = item
+    ? inferType(name, productRef, model, { isCoupler: !!item.is_coupler })
+    : b.device_type || 'generic';
+  const lastInsertRowid = db.transaction(({ run }) => {
+    const { lastInsertRowid: did } = run(
+      `
+      INSERT INTO devices
+      (project_id,individual_address,name,description,comment,manufacturer,model,order_number,serial_number,product_ref,area,line,device_type,status,last_modified,last_download,app_number,app_version,space_id,medium,area_name,line_name,app_ref,catalog_item_id,bus_current,width_mm,is_power_supply,is_coupler,is_rail_mounted)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [
+        pid,
+        b.individual_address,
+        name,
+        b.description || '',
+        b.comment || '',
+        manufacturer,
+        model,
+        item ? item.order_number : b.order_number || '',
+        item ? '' : b.serial_number || '',
+        productRef,
+        item ? ia!.area : (b.area ?? 1),
+        item ? ia!.line : (b.line ?? 1),
+        deviceType,
+        'unassigned',
+        '',
+        '',
+        '',
+        '',
+        b.space_id || null,
+        b.medium || 'TP',
+        b.area_name || '',
+        b.line_name || '',
+        appRef,
+        item?.id || '',
+        item?.bus_current || 0,
+        item?.width_mm || 0,
+        item?.is_power_supply || 0,
+        item?.is_coupler || 0,
+        item?.is_rail_mounted || 0,
+      ],
+    );
+    for (const co of defaults) {
+      run(
+        `INSERT INTO com_objects
+        (project_id,device_id,object_number,channel,name,function_text,dpt,object_size,flags,direction,ga_address,ga_send,ga_receive,read_on_init,priority,read,write,comm,tx,upd)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        [
+          pid,
+          did,
+          co.object_number,
+          co.channel,
+          co.name,
+          co.function_text,
+          co.dpt,
+          co.object_size,
+          co.flags,
+          co.direction,
+          '',
+          '',
+          '',
+          co.read_on_init,
+          co.priority,
+          co.read,
+          co.write,
+          co.comm,
+          co.tx,
+          co.upd,
+        ],
+      );
+    }
+    return did;
+  });
   db.audit(
     pid,
     'create',
@@ -92,7 +235,16 @@ router.post('/projects/:id/devices', (req: Request, res: Response): void => {
     `Created device "${b.name || b.individual_address}"`,
   );
   db.scheduleSave();
-  res.json(db.get('SELECT * FROM devices WHERE id=?', [lastInsertRowid]));
+  const device = db.get<Device>('SELECT * FROM devices WHERE id=?', [
+    lastInsertRowid,
+  ]);
+  const comObjects = item
+    ? db.all<ComObjectWithDevice>(
+        'SELECT co.*, d.individual_address AS device_address, d.name AS device_name FROM com_objects co JOIN devices d ON co.device_id=d.id WHERE co.device_id=? ORDER BY co.object_number',
+        [lastInsertRowid],
+      )
+    : undefined;
+  res.json(comObjects ? { ...device, comObjects } : device);
 });
 
 router.put(
