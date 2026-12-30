@@ -1,9 +1,15 @@
 import { matchesSearch, normalizeSearch } from './searchMatch.ts';
 import { useState, useMemo } from 'react';
+import { errMessage } from './api.ts';
 import { Btn } from './primitives.tsx';
 import { DeviceTypeIcon } from './icons.tsx';
 import styles from './AddDeviceModal.module.css';
-import type { Device, Medium, ProjectFull } from '../../shared/types.ts';
+import type {
+  CatalogItem,
+  Device,
+  Medium,
+  ProjectFull,
+} from '../../shared/types.ts';
 
 // Compute next available device number on a line
 function nextDeviceNum(devices: Device[], area: number, line: number) {
@@ -82,6 +88,7 @@ interface ModelInfo {
 }
 
 export interface DeviceDefaults {
+  catalogItem?: CatalogItem;
   area?: number;
   line?: number;
   medium?: Medium;
@@ -172,6 +179,7 @@ export function AddDeviceModal({
     defaults.space_id || '',
   );
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
 
   // When model is selected, auto-fill name
@@ -196,10 +204,26 @@ export function AddDeviceModal({
 
   // Get selected model info
   const modelInfo = useMemo(() => {
+    const item = defaults.catalogItem;
+    if (item)
+      return {
+        model: item.model || item.name,
+        device_type: item.is_coupler ? 'router' : 'generic',
+        order_number: item.order_number,
+        medium: defaults.medium || 'TP',
+        description: item.description,
+        product_ref: item.product_ref,
+      };
     if (!selectedMfr || !selectedModel) return null;
     const mfr = filteredTree.find((m) => m.name === selectedMfr);
     return mfr?.models.find((m) => m.name === selectedModel) || null;
-  }, [selectedMfr, selectedModel, filteredTree]);
+  }, [
+    selectedMfr,
+    selectedModel,
+    filteredTree,
+    defaults.catalogItem,
+    defaults.medium,
+  ]);
 
   // Filtered models for search
   const sq = normalizeSearch(search);
@@ -244,10 +268,20 @@ export function AddDeviceModal({
       medium: modelInfo?.medium || defaults.medium || 'TP',
       product_ref: modelInfo?.product_ref || '',
       space_id: spaceId || null,
+      ...(defaults.catalogItem
+        ? { catalog_item_id: defaults.catalogItem.id }
+        : {}),
     };
 
-    const device = await onAdd(body);
-    if (device) onClose();
+    setSaving(true);
+    try {
+      const device = await onAdd(body);
+      if (device) onClose();
+    } catch (e) {
+      setError(errMessage(e));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -258,6 +292,16 @@ export function AddDeviceModal({
       >
         <div className={styles.modalTitle}>Add Device</div>
 
+        {defaults.catalogItem && (
+          <div className={styles.fieldLabel}>
+            {defaults.catalogItem.app_ref
+              ? 'Application: ' + defaults.catalogItem.app_ref
+              : 'No declared single application program'}
+            <br />
+            Catalog planning draft · import a configured ETS device before
+            hardware programming.
+          </div>
+        )}
         {/* Device type picker -- hidden when type is pre-selected */}
         {typeFixed ? (
           <div className={styles.typeFixedWrap}>
@@ -436,7 +480,7 @@ export function AddDeviceModal({
           <Btn
             onClick={handleSubmit}
             color="var(--accent)"
-            disabled={addressExists}
+            disabled={addressExists || saving}
           >
             Add Device
           </Btn>

@@ -147,7 +147,9 @@ export function DeviceParameters({ dev, projectId }: DeviceParametersProps) {
 
   const visibleSections = sections.filter((key) => {
     const grp = secGroupMap[key] || '';
-    return !grp || !!expandedGroups[grp];
+    // A single section has no sidebar, so a grouped single section must
+    // be implicitly expanded. Otherwise there is no way to see its fields.
+    return sections.length === 1 || !grp || !!expandedGroups[grp];
   });
   const curSec =
     activeSection !== null && visibleSections.includes(activeSection)

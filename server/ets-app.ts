@@ -451,8 +451,15 @@ export interface ParamMemLayoutEntry {
   isDefaultUnionParam?: boolean;
 }
 
+// Default communication-object rows for catalog planning only.
+export type CatalogDefaultObject = Omit<
+  import('../shared/types.ts').ComObject,
+  'id' | 'project_id' | 'device_id' | 'ga_address' | 'ga_send' | 'ga_receive'
+>;
+
 export interface ParamModel {
   appId: string;
+  catalogDefaults?: CatalogDefaultObject[];
   params: Record<string, ParamModelEntry>;
   dynTree: {
     main: { items: DynItem[] } | null;

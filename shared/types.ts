@@ -65,6 +65,8 @@ export interface Device {
   app_number: string;
   app_version: string;
   app_ref: string;
+  // Nonempty marks a catalog-created draft, not an ETS DeviceInstance.
+  catalog_item_id?: string;
   parameters: string;
   param_values: string;
   space_id: number | null;
@@ -220,6 +222,7 @@ export interface CatalogItem {
   section_id: string;
   product_ref: string;
   h2p_ref: string;
+  app_ref?: string;
   order_number: string;
   manufacturer: string;
   mfr_id: string;

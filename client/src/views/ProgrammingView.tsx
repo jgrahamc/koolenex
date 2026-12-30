@@ -682,7 +682,11 @@ export function ProgrammingView() {
   const programmAll = async (mode: 'full' | 'partial') => {
     if (programmingAll) return;
     const targets = devices.filter(
-      (d) => d.status === 'modified' && d.individual_address && d.has_address,
+      (d) =>
+        d.status === 'modified' &&
+        d.individual_address &&
+        d.has_address &&
+        !d.catalog_item_id,
     );
     if (!targets.length) return;
     setProgrammingAll(true);
@@ -1161,6 +1165,11 @@ export function ProgrammingView() {
                             </button>
                           )}
                         </div>
+                        {d.catalog_item_id && (
+                          <span title="Import a configured ETS DeviceInstance before hardware programming or verification">
+                            Catalog draft
+                          </span>
+                        )}
                         <div className={styles.verifyBtnWrap}>
                           <Btn
                             className={`${styles.actionBtn}${verifying ? ' ' + styles.actionBtnRunning : ''}`}
@@ -1220,34 +1229,37 @@ export function ProgrammingView() {
                               verifying ||
                               !d.has_address ||
                               !d.serial_number ||
+                              !!d.catalog_item_id ||
                               d.status === 'unassigned' ||
                               anyOperationRunning
                             }
                             title={
-                              !d.has_address
-                                ? 'No individual address assigned yet'
-                                : !d.serial_number
-                                  ? 'Not yet commissioned — no serial recorded for this device'
-                                  : d.status === 'unassigned'
-                                    ? 'Not yet commissioned — program the device first'
-                                    : verifying
-                                      ? liveVerifyProgress
-                                        ? `${liveVerifyProgress.bytesRead}/${liveVerifyProgress.totalBytes} bytes`
-                                        : 'Reading device…'
-                                      : // Prefixes the persisted result the
-                                        // button's own color/label already
-                                        // show, ahead of the generic action
-                                        // description. `d.last_verify_match`
-                                        // (persisted server-side) rather
-                                        // than `verifyCache[d.id]`
-                                        // (session-only) so this survives a
-                                        // reload like the button's color.
-                                        (d.last_verify_match != null
-                                          ? `${d.last_verify_match ? 'Last verify matched the project' : 'Last verify found differences from the project'}${d.last_verify_at ? ` (${new Date(d.last_verify_at).toLocaleString()})` : ''} — `
-                                          : '') +
-                                        (verifyCache[d.id]
-                                          ? 'Read the device again and compare to the computed image — no writes'
-                                          : 'Read the device and compare to the computed image — no writes')
+                              d.catalog_item_id
+                                ? 'Catalog draft — import the configured ETS device first'
+                                : !d.has_address
+                                  ? 'No individual address assigned yet'
+                                  : !d.serial_number
+                                    ? 'Not yet commissioned — no serial recorded for this device'
+                                    : d.status === 'unassigned'
+                                      ? 'Not yet commissioned — program the device first'
+                                      : verifying
+                                        ? liveVerifyProgress
+                                          ? `${liveVerifyProgress.bytesRead}/${liveVerifyProgress.totalBytes} bytes`
+                                          : 'Reading device…'
+                                        : // Prefixes the persisted result the
+                                          // button's own color/label already
+                                          // show, ahead of the generic action
+                                          // description. `d.last_verify_match`
+                                          // (persisted server-side) rather
+                                          // than `verifyCache[d.id]`
+                                          // (session-only) so this survives a
+                                          // reload like the button's color.
+                                          (d.last_verify_match != null
+                                            ? `${d.last_verify_match ? 'Last verify matched the project' : 'Last verify found differences from the project'}${d.last_verify_at ? ` (${new Date(d.last_verify_at).toLocaleString()})` : ''} — `
+                                            : '') +
+                                          (verifyCache[d.id]
+                                            ? 'Read the device again and compare to the computed image — no writes'
+                                            : 'Read the device and compare to the computed image — no writes')
                             }
                             // Same treatment as the Program button - the
                             // button's own background becomes the progress
@@ -1324,14 +1336,17 @@ export function ProgrammingView() {
                             disabled={
                               prog?.state === 'running' ||
                               !d.has_address ||
+                              !!d.catalog_item_id ||
                               anyOperationRunning
                             }
                             title={
-                              !d.has_address
-                                ? 'No individual address assigned yet — click the "-.-.-" badge to assign one'
-                                : prog?.state === 'running'
-                                  ? liveProgramProgress?.msg
-                                  : undefined
+                              d.catalog_item_id
+                                ? 'Catalog draft — import the configured ETS device first'
+                                : !d.has_address
+                                  ? 'No individual address assigned yet — click the "-.-.-" badge to assign one'
+                                  : prog?.state === 'running'
+                                    ? liveProgramProgress?.msg
+                                    : undefined
                             }
                             // Colored/labeled off the PERSISTENT status
                             // (d.status, stored server-side), not the

@@ -1466,6 +1466,18 @@ export function loadProgrammableDevice(body: {
       );
   if (!dev)
     return { ok: false, status: 404, body: { error: 'Device not found' } };
+  // Stop before even a verify-triggered reconnect. No bus operation is
+  // needed to reject a catalog-only draft.
+  if (dev.catalog_item_id)
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        error: 'catalog_draft',
+        message:
+          'Catalog device is a planning draft. Import its configured ETS DeviceInstance before hardware programming or verification.',
+      },
+    };
   // A device imported with no real address (see ets-parser.ts) carries a
   // synthetic individual_address (device number >= 256) purely to have a
   // stable DB key - never a real, writable KNX address. Refuse to program
@@ -1936,6 +1948,18 @@ export async function runProgramDevice(
   opts: { confirmDeadlineMs?: number } = {},
 ): Promise<RouteResult | null> {
   const { deviceAddress, mode, addressMethod } = body;
+  // Catalog defaults are only a project draft. A resolved application ID
+  // alone cannot establish that the generated parameter/object image agrees
+  // with an ETS DeviceInstance. Keep real downloads fail-closed.
+  if (dev.catalog_item_id)
+    return {
+      status: 409,
+      body: {
+        error: 'catalog_draft',
+        message:
+          'Catalog device is a planning draft. Import its configured ETS DeviceInstance before programming.',
+      },
+    };
 
   // A test download run against "Loopback (test)" (an in-memory,
   // no-hardware harness explicitly documented as LOCAL TESTING AID ONLY -
@@ -2932,6 +2956,15 @@ export async function runVerifyDevice(
   dev: Device,
   deviceAddress: string,
 ): Promise<RouteResult> {
+  if (dev.catalog_item_id)
+    return {
+      status: 409,
+      body: {
+        error: 'catalog_draft',
+        message:
+          'Catalog device is a planning draft. Import its configured ETS DeviceInstance before hardware verification.',
+      },
+    };
   // See runProgramDevice's own isTestConnection doc comment - a Verify run
   // against the loopback fake describes the fake device's own memory, not
   // this real device's, so it must not persist as this real device's

@@ -27,6 +27,7 @@ export interface CatalogItem {
   section_id: string;
   product_ref: string;
   h2p_ref: string;
+  app_ref?: string;
   order_number: string;
   manufacturer: string;
   mfr_id: string;
@@ -66,9 +67,14 @@ export function parseMfrNames(entries: ZipEntry[]): {
 export function parseHardware(
   entries: ZipEntry[],
   mfrById: Record<string, string>,
-): { hwByProd: Record<string, HwInfo>; hwByH2P: Record<string, HwInfo> } {
+): {
+  hwByProd: Record<string, HwInfo>;
+  hwByH2P: Record<string, HwInfo>;
+  appRefsByH2P: Record<string, string[]>;
+} {
   const hwByProd: Record<string, HwInfo> = {};
   const hwByH2P: Record<string, HwInfo> = {};
+  const appRefsByH2P: Record<string, string[]> = {};
 
   const hwEntries = entries.filter((e) =>
     /M-[^/]+\/Hardware\.xml$/i.test(e.entryName),
@@ -185,8 +191,22 @@ export function parseHardware(
             for (const h of [
               ...toArr(el(hw?.Hardware2Programs).Hardware2Program),
               ...toArr(hw?.Hardware2Program),
-            ])
-              if (attr(h, 'Id')) hwByH2P[attr(h, 'Id')] = info(hwName);
+            ]) {
+              const id = attr(h, 'Id');
+              if (!id) continue;
+              hwByH2P[id] = info(hwName);
+              // Read the declared ApplicationProgramRef, never infer an app
+              // from a product name, order number or concatenated H2P ID.
+              const refs = [
+                ...toArr(h.ApplicationProgramRef),
+                ...toArr(el(h.ApplicationProgramRefs).ApplicationProgramRef),
+              ]
+                .map((r) => attr(r, 'RefId'))
+                .filter(Boolean);
+              appRefsByH2P[id] = [
+                ...new Set([...(appRefsByH2P[id] || []), ...refs]),
+              ];
+            }
           }
         }
       }
@@ -205,7 +225,7 @@ export function parseHardware(
     }
   }
 
-  return { hwByProd, hwByH2P };
+  return { hwByProd, hwByH2P, appRefsByH2P };
 }
 
 /** Parse Catalog.xml files and build catalog section/item lists. */
@@ -214,6 +234,7 @@ export function parseCatalog(
   mfrById: Record<string, string>,
   hwByProd: Record<string, HwInfo>,
   hwByH2P: Record<string, HwInfo>,
+  appRefsByH2P: Record<string, string[]> = {},
 ): { catalogSections: CatalogSection[]; catalogItems: CatalogItem[] } {
   const catalogSections: CatalogSection[] = [];
   const catalogItems: CatalogItem[] = [];
@@ -279,6 +300,10 @@ export function parseCatalog(
                 section_id: secId,
                 product_ref: prodRef,
                 h2p_ref: h2pRef,
+                app_ref:
+                  appRefsByH2P[h2pRef]?.length === 1
+                    ? appRefsByH2P[h2pRef]![0]!
+                    : '',
                 order_number:
                   hw.orderNumber || attr(item, 'VisibleDescription') || '',
                 manufacturer: mfrName,

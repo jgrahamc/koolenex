@@ -544,6 +544,20 @@ describe('reducer: ADD_DEVICE / DELETE_DEVICE', () => {
     assert.equal(s2.projectData!.devices[1].id, 2);
   });
 
+  it('adds newly created catalog communication objects immediately and removes them on undo', () => {
+    const s = stateWith(emptyProjectData({ devices: [device(1)] }));
+    const added = comObject(20, '1.1.2', '', { device_id: 2 });
+    const inserted = reducer(s, {
+      type: 'ADD_DEVICE',
+      device: { ...device(2), catalog_item_id: 'example', comObjects: [added] },
+    });
+    assert.deepEqual(inserted.projectData!.comObjects, [added]);
+    assert.equal(inserted.projectData!.devices[1]!.catalog_item_id, 'example');
+    const undone = reducer(inserted, { type: 'DELETE_DEVICE', id: 2 });
+    assert.equal(undone.projectData!.comObjects.length, 0);
+    assert.equal(undone.projectData!.devices.length, 1);
+  });
+
   it('DELETE_DEVICE removes by id', () => {
     const s = stateWith(
       emptyProjectData({

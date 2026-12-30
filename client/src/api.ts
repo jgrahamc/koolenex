@@ -246,7 +246,11 @@ export const api = {
   listDevices: (pid: number) =>
     req<Device[]>('GET', `/projects/${pid}/devices`),
   createDevice: (pid: number, body: Record<string, unknown>) =>
-    req<Device>('POST', `/projects/${pid}/devices`, body),
+    req<Device & { comObjects?: ComObjectWithDevice[] }>(
+      'POST',
+      `/projects/${pid}/devices`,
+      body,
+    ),
   updateDevice: (pid: number, did: number, body: Record<string, unknown>) =>
     req<Device>('PUT', `/projects/${pid}/devices/${did}`, body),
   unassignDevice: (pid: number, did: number) =>
