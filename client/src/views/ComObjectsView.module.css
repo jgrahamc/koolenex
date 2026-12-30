@@ -15,27 +15,53 @@
   font-family: inherit;
 }
 .scrollArea {
+  --device-header-height: 28px;
   overflow: auto;
   flex: 1;
+  min-height: 0;
 }
+/* Keep the current device in view within its own group; the next group
+   replaces it at the top rather than adding a second persistent bar. */
 .devGroupHeader {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  height: var(--device-header-height);
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 14px 5px 28px;
+  padding: 0 14px 0 28px;
   background: var(--hover);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--border2);
+  box-shadow: 0 1px 3px #00000014;
+  white-space: nowrap;
 }
 .chevron {
   font-size: 9px;
   color: var(--dim);
   width: 14px;
+  flex-shrink: 0;
   cursor: pointer;
   user-select: none;
 }
 .devName {
   color: var(--text);
-  font-size: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.devGroupHeader > svg,
+.devGroupHeader > .accentPinAddr,
+.devGroupHeader > .count {
+  flex-shrink: 0;
+}
+.devGroupHeader > .amberPinAddr,
+.devGroupHeader > .modelPinAddr {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 .count {
   color: var(--dim);
@@ -44,6 +70,11 @@
 .table {
   width: 100%;
   border-collapse: collapse;
+}
+/* The existing sticky column headings sit below the hardware heading. */
+.table thead th {
+  top: var(--device-header-height);
+  z-index: 2;
 }
 .textDim {
   color: var(--dim);
@@ -118,7 +149,7 @@
   white-space: nowrap;
 }
 .thGaAddr {
-  width: 90px;
+  width: 65%;
 }
 .thFlags {
   width: 70px;
@@ -137,4 +168,37 @@
 .dirBoth {
   color: var(--muted);
   font-size: 10px;
+}
+
+.bindingCell {
+  white-space: nowrap;
+}
+.gaRow {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  white-space: nowrap;
+}
+.gaPinAddr {
+  flex-shrink: 0;
+}
+.objectNameCell {
+  overflow-wrap: anywhere;
+  min-width: 75px;
+}
+.channelSeparator th {
+  padding: 7px 10px;
+  text-align: left;
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border-top: 2px solid var(--border2);
+  border-bottom: 1px solid var(--border);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 11px;
+}
+.channelCount {
+  margin-left: 10px;
+  font-size: 9px;
+  font-weight: normal;
+  color: var(--muted);
 }

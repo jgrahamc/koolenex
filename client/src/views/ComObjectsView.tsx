@@ -1,3 +1,8 @@
+import {
+  matchesSearch,
+  normalizeSearch,
+  gaSearchFields,
+} from '../searchMatch.ts';
 import { useState, useEffect, useMemo } from 'react';
 import { useDpt } from '../contexts.ts';
 import { localizedModel } from '../dpt.ts';
@@ -15,6 +20,13 @@ import { useColumns, ColumnPicker, dlCSV } from '../columns.tsx';
 import { DeviceTypeIcon } from '../icons.tsx';
 import type { ComObjectWithDevice } from '../../../shared/types.ts';
 import styles from './ComObjectsView.module.css';
+import { GroupAddressBinding } from '../GroupAddressBinding.tsx';
+import {
+  displayObjectName,
+  objectChannel,
+  groupObjectsByChannel,
+} from '../groupObjectLayout.ts';
+import { useGroupObjectHighlight } from '../useGroupObjectHighlight.ts';
 
 import type { ProjectFull } from '../../../shared/types.ts';
 
@@ -24,6 +36,9 @@ interface ComObjectsViewProps {
 
 export function ComObjectsView({ data }: ComObjectsViewProps) {
   const dpt = useDpt();
+  const rowHighlight = useGroupObjectHighlight(
+    String(data?.comObjects[0]?.project_id ?? ''),
+  );
   const [search, setSearch] = useState(
     () => localStorage.getItem('knx-co-search') || '',
   );
@@ -46,11 +61,11 @@ export function ComObjectsView({ data }: ComObjectsViewProps) {
   const CO_COLS = useMemo(
     () => [
       { id: 'object_number', label: '#', visible: true },
-      { id: 'channel', label: 'Channel', visible: true },
+      { id: 'ga_address', label: 'GA / Binding', visible: true },
       { id: 'name', label: 'Name', visible: true },
+      { id: 'channel', label: 'Channel', visible: true },
       { id: 'dpt', label: 'DPT', visible: true },
       { id: 'object_size', label: 'Size', visible: true },
-      { id: 'ga_address', label: 'Group Addr', visible: true },
       { id: 'flags', label: 'Flags', visible: true },
       { id: 'direction', label: 'Dir', visible: true },
       { id: 'device_name', label: 'Device Name', visible: false },
@@ -58,21 +73,45 @@ export function ComObjectsView({ data }: ComObjectsViewProps) {
     ],
     [],
   );
-  const [coCols, saveCoCols] = useColumns('comobjects', CO_COLS);
-  const ccv = (id: string) =>
-    coCols.find((c) => c.id === id)?.visible !== false;
+  const [coCols, saveCoCols] = useColumns('comobjects-bindings', CO_COLS);
+  const [compact, setCompact] = useState(
+    () => localStorage.getItem('knx-co-compact') !== 'false',
+  );
+  const visibleCols = compact
+    ? CO_COLS.filter((c) =>
+        ['object_number', 'ga_address', 'name'].includes(c.id),
+      )
+    : coCols.filter((c) => c.visible !== false);
+  const toggleCompact = () => {
+    setCompact(!compact);
+    localStorage.setItem('knx-co-compact', String(!compact));
+  };
 
+  const searchText = normalizeSearch(search);
   const filtered = comObjects.filter((co) => {
     if (filterDevice !== 'all' && co.device_address !== filterDevice)
       return false;
-    const s = search.toLowerCase();
-    return (
-      !s ||
-      co.name?.toLowerCase().includes(s) ||
-      co.channel?.toLowerCase().includes(s) ||
-      co.ga_address?.includes(s) ||
-      co.dpt?.toLowerCase().includes(s) ||
-      co.device_address?.includes(s)
+    const common = [
+      co.name,
+      co.channel,
+      objectChannel(co),
+      displayObjectName(co.name),
+      co.function_text,
+      co.dpt,
+      co.device_address,
+      co.device_name,
+      co.object_number,
+    ];
+    if (matchesSearch(searchText, ...common)) return true;
+    // Keep each candidate binding together: do not satisfy different search
+    // words with two otherwise unrelated group addresses on the same object.
+    return coGAs(co).some((address) =>
+      matchesSearch(
+        searchText,
+        ...common,
+        address,
+        ...gaSearchFields(gaMap[address]),
+      ),
     );
   });
 
@@ -99,7 +138,7 @@ export function ComObjectsView({ data }: ComObjectsViewProps) {
   const exportCOCSV = () =>
     dlCSV(
       'koolenex-comobjects.csv',
-      coCols,
+      visibleCols,
       filtered,
       (id: string, co: ComObjectWithDevice) =>
         (
@@ -153,7 +192,17 @@ export function ComObjectsView({ data }: ComObjectsViewProps) {
               </option>
             ))}
           </select>,
-          <ColumnPicker key="cp" cols={coCols} onChange={saveCoCols} />,
+          <Btn
+            key="compact"
+            onClick={toggleCompact}
+            color="var(--muted)"
+            bg="var(--surface)"
+          >
+            {compact ? '▸ Details' : '▾ Compact'}
+          </Btn>,
+          ...(!compact
+            ? [<ColumnPicker key="cp" cols={coCols} onChange={saveCoCols} />]
+            : []),
           <Btn
             key="csv"
             onClick={exportCOCSV}
@@ -170,7 +219,7 @@ export function ComObjectsView({ data }: ComObjectsViewProps) {
           const isCollapsed = !!collapsedDevs[addr];
           return (
             <div key={`dev-${addr}`}>
-              <div className={styles.devGroupHeader}>
+              <div className={styles.devGroupHeader} data-device-address={addr}>
                 <span
                   onClick={(e) => {
                     e.stopPropagation();
@@ -192,7 +241,9 @@ export function ComObjectsView({ data }: ComObjectsViewProps) {
                       size={12}
                       style={{ color: 'var(--muted)' }}
                     />
-                    <span className={styles.devName}>{dev.name}</span>
+                    <span className={styles.devName} title={dev.name}>
+                      {dev.name}
+                    </span>
                     {dev.manufacturer && (
                       <PinAddr
                         address={dev.manufacturer}
@@ -219,153 +270,196 @@ export function ComObjectsView({ data }: ComObjectsViewProps) {
                 <table className={styles.table}>
                   <thead>
                     <tr>
-                      {coCols
-                        .filter((c) => c.visible !== false)
-                        .map((col) => (
-                          <TH
-                            key={col.id}
-                            className={
-                              col.id === 'object_number'
-                                ? styles.thObjNum
-                                : col.id === 'channel'
-                                  ? styles.thChannel
-                                  : col.id === 'dpt'
-                                    ? styles.thDpt
-                                    : col.id === 'object_size'
-                                      ? styles.thSizeNoWrap
-                                      : col.id === 'ga_address'
-                                        ? styles.thGaAddr
-                                        : col.id === 'flags'
-                                          ? styles.thFlags
-                                          : col.id === 'direction'
-                                            ? styles.thDirection
-                                            : undefined
-                            }
-                          >
-                            {col.label.toUpperCase().replace('GAS', 'GAs')}
-                          </TH>
-                        ))}
+                      {visibleCols.map((col) => (
+                        <TH
+                          key={col.id}
+                          className={
+                            col.id === 'object_number'
+                              ? styles.thObjNum
+                              : col.id === 'channel'
+                                ? styles.thChannel
+                                : col.id === 'dpt'
+                                  ? styles.thDpt
+                                  : col.id === 'object_size'
+                                    ? styles.thSizeNoWrap
+                                    : col.id === 'ga_address'
+                                      ? styles.thGaAddr
+                                      : col.id === 'flags'
+                                        ? styles.thFlags
+                                        : col.id === 'direction'
+                                          ? styles.thDirection
+                                          : undefined
+                          }
+                        >
+                          {col.label.toUpperCase().replace('GAS', 'GAs')}
+                        </TH>
+                      ))}
                     </tr>
                   </thead>
-                  <tbody>
-                    {cos.map((co) => (
-                      <tr key={co.id} className="rh">
-                        {ccv('object_number') && (
-                          <TD>
-                            <span className={styles.textDim}>
-                              {co.object_number}
+                  {groupObjectsByChannel(cos).map(({ channel, objects }) => (
+                    <tbody key={channel}>
+                      {visibleCols.length > 0 && (
+                        <tr className={styles.channelSeparator}>
+                          <th colSpan={visibleCols.length} scope="rowgroup">
+                            {channel || 'No channel'}
+                            <span className={styles.channelCount}>
+                              {objects.length}{' '}
+                              {objects.length === 1 ? 'object' : 'objects'}
                             </span>
-                          </TD>
-                        )}
-                        {ccv('channel') && (
-                          <TD>
-                            <span className={styles.channelMono}>
-                              {co.channel || '—'}
-                            </span>
-                          </TD>
-                        )}
-                        {ccv('name') && (
-                          <TD>
-                            <span>{co.name || '—'}</span>
-                          </TD>
-                        )}
-                        {ccv('dpt') && (
-                          <TD>
-                            <span
-                              className={styles.dptMono}
-                              title={dpt.hover(
-                                co.dpt ||
-                                  coGAs(co)
-                                    .map((a: string) => gaMap[a]?.dpt)
-                                    .find(Boolean),
-                              )}
-                            >
-                              {dpt.display(
-                                co.dpt ||
-                                  coGAs(co)
-                                    .map((a: string) => gaMap[a]?.dpt)
-                                    .find(Boolean),
-                              )}
-                            </span>
-                          </TD>
-                        )}
-                        {ccv('object_size') && (
-                          <TD>
-                            <span className={styles.sizeSmall}>
-                              {co.object_size || '—'}
-                            </span>
-                          </TD>
-                        )}
-                        {ccv('ga_address') && (
-                          <TD>
-                            {coGAs(co).length ? (
-                              <span className={styles.gaCol}>
-                                {coGAs(co).map((ga: string) => (
-                                  <PinAddr
-                                    key={ga}
-                                    address={ga}
-                                    wtype="ga"
-                                    className={styles.gaPinAddr}
-                                  />
-                                ))}
-                              </span>
-                            ) : (
-                              <span className={styles.textDim}>—</span>
-                            )}
-                          </TD>
-                        )}
-                        {ccv('flags') && (
-                          <TD>
-                            <span className={styles.flagsMono}>
-                              {(co.flags || '')
-                                .split('')
-                                .map((f: string, fi: number) => (
-                                  <span
-                                    key={fi}
-                                    style={{ color: flagColor(f) }}
+                          </th>
+                        </tr>
+                      )}
+                      {objects.map((co) => (
+                        <tr key={co.id} {...rowHighlight(co)}>
+                          {visibleCols.map((col) => {
+                            switch (col.id) {
+                              case 'object_number':
+                                return (
+                                  <TD key={col.id}>
+                                    <span className={styles.textDim}>
+                                      {co.object_number}
+                                    </span>
+                                  </TD>
+                                );
+                              case 'channel':
+                                return (
+                                  <TD key={col.id}>
+                                    <span className={styles.channelMono}>
+                                      {objectChannel(co) || '—'}
+                                    </span>
+                                  </TD>
+                                );
+                              case 'name':
+                                return (
+                                  <TD
+                                    key={col.id}
+                                    className={styles.objectNameCell}
                                   >
-                                    {f}
-                                  </span>
-                                ))}
-                            </span>
-                          </TD>
-                        )}
-                        {ccv('direction') && (
-                          <TD>
-                            <span
-                              className={
-                                co.direction === 'output'
-                                  ? styles.dirOutput
-                                  : co.direction === 'input'
-                                    ? styles.dirInput
-                                    : styles.dirBoth
-                              }
-                            >
-                              {co.direction === 'output'
-                                ? '↑ Out'
-                                : co.direction === 'input'
-                                  ? '↓ In'
-                                  : '⇅ Both'}
-                            </span>
-                          </TD>
-                        )}
-                        {ccv('device_name') && (
-                          <TD>
-                            <span className={styles.dimSmall}>
-                              {co.device_name || '—'}
-                            </span>
-                          </TD>
-                        )}
-                        {ccv('function_text') && (
-                          <TD>
-                            <span className={styles.dimSmall}>
-                              {co.function_text || '—'}
-                            </span>
-                          </TD>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
+                                    <span title={co.function_text || undefined}>
+                                      {displayObjectName(co.name) || '—'}
+                                    </span>
+                                  </TD>
+                                );
+                              case 'dpt':
+                                return (
+                                  <TD key={col.id}>
+                                    <span
+                                      className={styles.dptMono}
+                                      title={dpt.hover(
+                                        co.dpt ||
+                                          coGAs(co)
+                                            .map((a: string) => gaMap[a]?.dpt)
+                                            .find(Boolean),
+                                      )}
+                                    >
+                                      {dpt.display(
+                                        co.dpt ||
+                                          coGAs(co)
+                                            .map((a: string) => gaMap[a]?.dpt)
+                                            .find(Boolean),
+                                      )}
+                                    </span>
+                                  </TD>
+                                );
+                              case 'object_size':
+                                return (
+                                  <TD key={col.id}>
+                                    <span className={styles.sizeSmall}>
+                                      {co.object_size || '—'}
+                                    </span>
+                                  </TD>
+                                );
+                              case 'ga_address':
+                                return (
+                                  <TD
+                                    key={col.id}
+                                    className={styles.bindingCell}
+                                  >
+                                    {coGAs(co).length ? (
+                                      <span className={styles.gaCol}>
+                                        {coGAs(co).map((ga: string) => (
+                                          <span
+                                            key={ga}
+                                            className={styles.gaRow}
+                                          >
+                                            <PinAddr
+                                              address={ga}
+                                              wtype="ga"
+                                              className={styles.gaPinAddr}
+                                            />
+                                            <GroupAddressBinding
+                                              ga={gaMap[ga]}
+                                            />
+                                          </span>
+                                        ))}
+                                      </span>
+                                    ) : (
+                                      <span className={styles.textDim}>—</span>
+                                    )}
+                                  </TD>
+                                );
+                              case 'flags':
+                                return (
+                                  <TD key={col.id}>
+                                    <span className={styles.flagsMono}>
+                                      {(co.flags || '')
+                                        .split('')
+                                        .map((f: string, fi: number) => (
+                                          <span
+                                            key={fi}
+                                            style={{ color: flagColor(f) }}
+                                          >
+                                            {f}
+                                          </span>
+                                        ))}
+                                    </span>
+                                  </TD>
+                                );
+                              case 'direction':
+                                return (
+                                  <TD key={col.id}>
+                                    <span
+                                      className={
+                                        co.direction === 'output'
+                                          ? styles.dirOutput
+                                          : co.direction === 'input'
+                                            ? styles.dirInput
+                                            : styles.dirBoth
+                                      }
+                                    >
+                                      {co.direction === 'output'
+                                        ? '↑ Out'
+                                        : co.direction === 'input'
+                                          ? '↓ In'
+                                          : '⇅ Both'}
+                                    </span>
+                                  </TD>
+                                );
+                              case 'device_name':
+                                return (
+                                  <TD key={col.id}>
+                                    <span className={styles.dimSmall}>
+                                      {co.device_name || '—'}
+                                    </span>
+                                  </TD>
+                                );
+                              case 'function_text':
+                                return (
+                                  <TD key={col.id}>
+                                    <span className={styles.dimSmall}>
+                                      {displayObjectName(co.function_text) ||
+                                        '—'}
+                                    </span>
+                                  </TD>
+                                );
+                              default:
+                                return null;
+                            }
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  ))}
                 </table>
               )}
             </div>

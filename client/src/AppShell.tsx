@@ -46,6 +46,7 @@ import { PinDetailView } from './detail/PinDetailView.tsx';
 import { GROUP_WTYPES } from './state.ts';
 import { api } from './api.ts';
 import { pinUrl, viewFromPath, pinKeyFromPath } from './routes.ts';
+import type { GroupObjectFocus } from './contexts.ts';
 import appStyles from './App.module.css';
 
 // ── Views manifest ─────────────────────────────────────────────────────────────
@@ -270,9 +271,20 @@ export function AppShell(props: AppShellProps) {
   ]);
 
   const handlePin = useCallback(
-    (wtype: string, address: string) => {
+    (wtype: string, address: string, focus?: GroupObjectFocus) => {
       dispatch({ type: 'OPEN_WINDOW', wtype, address });
-      if (projectId) navigate(pinUrl(projectId, wtype, address));
+      if (projectId) {
+        const path = pinUrl(projectId, wtype, address);
+        const search =
+          wtype === 'device' && focus
+            ? '?' +
+              new URLSearchParams({
+                co: String(focus.groupObjectId),
+                ga: focus.groupAddress,
+              })
+            : '';
+        navigate(path + search);
+      }
     },
     [projectId, navigate, dispatch],
   );

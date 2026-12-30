@@ -7,6 +7,7 @@ import type {
 import type { FeedTelegram } from './detail/PinTelegramFeed.tsx';
 import { PinContext } from './contexts.ts';
 import { coGAs } from './primitives.tsx';
+import { displayObjectName, objectChannel } from './groupObjectLayout.ts';
 import { dptUnit, dptName } from './dpt.ts';
 import dStyles from './diagram.module.css';
 
@@ -1146,14 +1147,16 @@ export function GANetworkDiagram({
   allCOs,
   gaTelegrams,
 }: GANetworkDiagramProps) {
-  const W = 460,
+  const W = 510,
     TOP = 24,
-    ROW = 40;
-  const COL_GA = 110,
-    COL_DEV = 360;
+    GAP = 12,
+    CO_H = 20,
+    CO_STEP = 24;
+  const COL_GA = 108,
+    COL_DEV = 400;
   const GA_W = 104,
     GA_H = 24;
-  const DEV_W = 110,
+  const DEV_W = 188,
     DEV_H = 28;
   const DIM = 0.1;
 
@@ -1222,26 +1225,42 @@ export function GANetworkDiagram({
     );
   };
 
-  const devNodes = useMemo(
-    () =>
-      linkedDevices.map((dev, i) => {
-        const co = (allCOs || []).find(
-          (c) =>
-            c.device_address === dev.individual_address &&
-            coGAs(c).includes(ga.address),
-        );
-        return {
-          dev,
-          x: COL_DEV,
-          y: TOP + i * ROW + ROW / 2,
-          transmit: co?.ga_send?.split(' ').includes(ga.address) ?? false,
-          receive: co?.ga_receive?.split(' ').includes(ga.address) ?? false,
-        };
-      }),
-    [linkedDevices, allCOs, ga.address],
-  );
+  // One hardware node can have several distinct communication objects bound
+  // to the same GA. Never use find() and silently choose the first one.
+  const devNodes = useMemo(() => {
+    let top = TOP;
+    return linkedDevices.map((dev) => {
+      const objects = allCOs
+        .filter(
+          (co) =>
+            co.device_id === dev.id &&
+            co.project_id === dev.project_id &&
+            co.device_address === dev.individual_address &&
+            coGAs(co).includes(ga.address),
+        )
+        .sort((a, b) => a.object_number - b.object_number || a.id - b.id);
+      const height =
+        DEV_H + (objects.length ? 6 + objects.length * CO_STEP : 0);
+      const node = {
+        dev,
+        objects,
+        x: COL_DEV,
+        y: top + DEV_H / 2,
+        height,
+        transmit: objects.some((co) =>
+          co.ga_send?.split(/\s+/).includes(ga.address),
+        ),
+        receive: objects.some((co) =>
+          co.ga_receive?.split(/\s+/).includes(ga.address),
+        ),
+      };
+      top += height + GAP;
+      return node;
+    });
+  }, [linkedDevices, allCOs, ga.address]);
 
-  const svgH = TOP * 2 + Math.max(1, linkedDevices.length) * ROW;
+  const svgH =
+    TOP * 2 + devNodes.reduce((sum, node) => sum + node.height + GAP, 0) - GAP;
   const gaY = svgH / 2;
 
   // ── Flash animations ──────────────────────────────────────────────────────
@@ -1427,7 +1446,7 @@ export function GANetworkDiagram({
         })()}
 
         {/* Device nodes + edges */}
-        {devNodes.map(({ dev, x, y, transmit, receive }) => {
+        {devNodes.map(({ dev, objects, x, y, height, transmit, receive }) => {
           const gaRight = COL_GA + GA_W / 2;
           const devLeft = COL_DEV - DEV_W / 2;
           const mx = (gaRight + devLeft) / 2;
@@ -1519,7 +1538,7 @@ export function GANetworkDiagram({
                       x={x - DEV_W / 2}
                       y={y - DEV_H / 2}
                       width={DEV_W}
-                      height={DEV_H}
+                      height={height}
                       rx={4}
                       fill={
                         lit
@@ -1560,8 +1579,76 @@ export function GANetworkDiagram({
                   fontSize={8}
                   fill="var(--muted)"
                 >
-                  {trunc(dev.name)}
+                  {trunc(dev.name, 24)}
                 </text>
+                {objects.map((co, index) => {
+                  const left = x - DEV_W / 2 + 6;
+                  const top = y + DEV_H / 2 + 3 + index * CO_STEP;
+                  const name =
+                    displayObjectName(co.name) ||
+                    displayObjectName(co.function_text) ||
+                    objectChannel(co) ||
+                    'Group object';
+                  const label = `#${co.object_number} · ${name}`;
+                  const open = () =>
+                    pin?.('device', dev.individual_address, {
+                      groupObjectId: co.id,
+                      groupAddress: ga.address,
+                    });
+                  return (
+                    <g
+                      key={co.id}
+                      className={pin ? dStyles.objectTarget : undefined}
+                      role={pin ? 'button' : undefined}
+                      tabIndex={pin ? 0 : undefined}
+                      aria-label={`Open group object ${co.object_number}, ${name}, on ${dev.individual_address}`}
+                      data-linked-co-id={co.id}
+                      data-linked-device={dev.individual_address}
+                      data-linked-ga={ga.address}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        open();
+                      }}
+                      onKeyDown={(event) => {
+                        if (
+                          pin &&
+                          (event.key === 'Enter' || event.key === ' ')
+                        ) {
+                          event.preventDefault();
+                          event.stopPropagation();
+                          open();
+                        }
+                      }}
+                    >
+                      <title>{label} — open this linked group object</title>
+                      <rect
+                        className={dStyles.objectTargetRect}
+                        x={left}
+                        y={top}
+                        width={DEV_W - 12}
+                        height={CO_H}
+                        rx={3}
+                      />
+                      <text
+                        className={dStyles.objectTargetLabel}
+                        x={left + 6}
+                        y={top + 13}
+                        fontSize={8.5}
+                      >
+                        {trunc(label, 30)}
+                      </text>
+                      <text
+                        className={dStyles.objectTargetLabel}
+                        x={left + DEV_W - 22}
+                        y={top + 13}
+                        fontSize={9}
+                        textAnchor="end"
+                      >
+                        ↗
+                      </text>
+                    </g>
+                  );
+                })}
               </g>
             </g>
           );
