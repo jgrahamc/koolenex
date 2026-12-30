@@ -1,3 +1,4 @@
+import sanitizeHtml from 'sanitize-html';
 import express from 'express';
 import type { Request, Response } from 'express';
 import { Readable } from 'stream';
@@ -73,7 +74,41 @@ router.post(
         }
         // Extract just the <body> content — the library produces a full HTML document
         const bodyMatch = html.match(/<body[^>]*>([\s\S]*)<\/body>/i);
-        res.json({ html: bodyMatch ? bodyMatch[1]!.trim() : html });
+        res.json({
+          html: sanitizeHtml(bodyMatch ? bodyMatch[1]!.trim() : html, {
+            allowedTags: [
+              'p',
+              'div',
+              'span',
+              'em',
+              'strong',
+              's',
+              'u',
+              'sup',
+              'sub',
+              'br',
+              'b',
+              'i',
+              'ul',
+              'ol',
+              'li',
+            ],
+            allowedAttributes: { '*': ['style'] },
+            allowedStyles: {
+              '*': {
+                color: [/^rgb\(\s*\d{1,3},\s*\d{1,3},\s*\d{1,3}\s*\)$/],
+                'background-color': [
+                  /^rgb\(\s*\d{1,3},\s*\d{1,3},\s*\d{1,3}\s*\)$/,
+                ],
+                'font-size': [/^\d+(?:\.\d+)?pt$/],
+                'font-family': [/^[\w ,'-]+$/],
+                'text-align': [/^(?:left|right|center|justify)$/],
+                'text-indent': [/^\d+(?:\.\d+)?pt$/],
+                'padding-left': [/^\d+(?:\.\d+)?pt$/],
+              },
+            },
+          }),
+        });
       }),
     );
   },

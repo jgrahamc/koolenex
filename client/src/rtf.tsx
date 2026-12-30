@@ -24,14 +24,17 @@ interface RtfTextProps {
  * Falls back to plain text if the string isn't RTF.
  */
 export function RtfText({ value, style, className }: RtfTextProps) {
-  const [html, setHtml] = useState<string | null>(null);
+  const [result, setResult] = useState<{
+    value: string;
+    html: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!value) return;
     if (!value.startsWith('{\\rtf')) return;
 
     if (cache.has(value)) {
-      setHtml(cache.get(value)!);
+      setResult({ value, html: cache.get(value)! });
       return;
     }
 
@@ -41,10 +44,10 @@ export function RtfText({ value, style, className }: RtfTextProps) {
       .then((result) => {
         if (cancelled) return;
         cache.set(value, result);
-        setHtml(result);
+        setResult({ value, html: result });
       })
       .catch(() => {
-        if (!cancelled) setHtml(null);
+        if (!cancelled) setResult({ value, html: null });
       });
     return () => {
       cancelled = true;
@@ -61,7 +64,15 @@ export function RtfText({ value, style, className }: RtfTextProps) {
     );
   }
 
+  const html = result?.value === value ? result.html : cache.get(value);
   if (html === null) {
+    return (
+      <span style={style} className={className} title={value}>
+        Unable to render rich text
+      </span>
+    );
+  }
+  if (html === undefined) {
     return (
       <span
         style={style}

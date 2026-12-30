@@ -2419,6 +2419,22 @@ describe('RTF to HTML', () => {
     assert(typeof data.html === 'string');
   });
 
+  it('POST /rtf-to-html strips active markup but retains formatting', async () => {
+    const rtf = String.raw`{\rtf1\ansi hello \b bold\b0 <img src="data:," onerror="AUDIT_MARKER"><script>AUDIT_MARKER</script><span style="background-image:url(data:,x)">safe</span>\par}`;
+    const res = await fetch(`${baseUrl}/rtf-to-html`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: rtf,
+    });
+    assert.equal(res.status, 200);
+    const { html } = (await res.json()) as { html: string };
+    assert.match(html, /<strong>bold<\/strong>/);
+    assert.doesNotMatch(
+      html,
+      /<img|<script|onerror|AUDIT_MARKER|background-image/i,
+    );
+  });
+
   it('POST /rtf-to-html returns 400 for empty body', async () => {
     const res = await fetch(`${baseUrl}/rtf-to-html`, {
       method: 'POST',
