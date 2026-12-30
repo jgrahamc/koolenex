@@ -226,6 +226,7 @@ interface ConfirmModalProps {
   onCancel: () => void;
   confirmLabel?: string;
   confirmColor?: string;
+  confirmDisabled?: boolean;
   cancelLabel?: string;
 }
 
@@ -236,6 +237,7 @@ export const ConfirmModal = ({
   onCancel,
   confirmLabel = 'Delete',
   confirmColor,
+  confirmDisabled = false,
   cancelLabel = 'No',
 }: ConfirmModalProps) => (
   <div className={styles.modalOverlay}>
@@ -246,7 +248,11 @@ export const ConfirmModal = ({
         <Btn onClick={onCancel} color="var(--dim)">
           {cancelLabel}
         </Btn>
-        <Btn onClick={onConfirm} color={confirmColor ?? 'var(--red)'}>
+        <Btn
+          onClick={onConfirm}
+          disabled={confirmDisabled}
+          color={confirmColor ?? 'var(--red)'}
+        >
           {confirmLabel}
         </Btn>
       </div>
@@ -273,7 +279,7 @@ interface ComObject {
 
 /** Split a co.ga_address string (space-separated, may be single or multiple) into an array. */
 export const coGAs = (co: ComObject) =>
-  co?.ga_address?.split(' ').filter(Boolean) || [];
+  co?.ga_address?.split(/\s+/).filter(Boolean) || [];
 
 interface PinAddrProps {
   address?: string;

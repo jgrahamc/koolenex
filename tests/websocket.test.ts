@@ -35,17 +35,10 @@ before(async () => {
 });
 
 after(() => {
+  for (const ws of wss.clients) ws.terminate();
   wss.close();
   server.close();
 });
-
-function connectWS(): Promise<WebSocket> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://localhost:${port}`);
-    ws.on('open', () => resolve(ws));
-    ws.on('error', reject);
-  });
-}
 
 /** Wait for the next message, with a timeout to prevent hangs. */
 function nextMessage(
@@ -66,17 +59,30 @@ function nextMessage(
 
 /** Connect and consume the initial 'connected' handshake message. */
 async function connectAndHandshake(): Promise<WebSocket> {
-  const ws = await connectWS();
-  await nextMessage(ws);
-  return ws;
+  const ws = new WebSocket(`ws://localhost:${port}`);
+  // The initial frame may arrive in the same packet as the upgrade. Register
+  // before awaiting open, not in an async continuation after it.
+  try {
+    const [msg] = await Promise.all([
+      nextMessage(ws),
+      new Promise<void>((resolve, reject) => {
+        ws.once('open', resolve);
+        ws.once('error', reject);
+      }),
+    ]);
+    assert.equal(msg.type, 'connected');
+    assert.equal(typeof msg.ts, 'number');
+    return ws;
+  } catch (e) {
+    ws.terminate();
+    throw e;
+  }
 }
 
 describe('WebSocket connection', () => {
   it('receives connected message on open', async () => {
-    const ws = await connectWS();
-    const msg = await nextMessage(ws);
-    assert.equal(msg.type, 'connected');
-    assert.ok(typeof msg.ts === 'number');
+    const ws = await connectAndHandshake();
+    assert.equal(ws.readyState, WebSocket.OPEN);
     ws.close();
   });
 

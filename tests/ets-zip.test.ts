@@ -146,6 +146,11 @@ describe('decryptEntry', () => {
     assert.equal(err.code, 'PASSWORD_INCORRECT');
   });
 
+  it('rejects corrupt excessive KDF iteration counts without deriving a key', () => {
+    const buf = Buffer.alloc(56);
+    buf.writeUInt32BE(0xffffffff, 20);
+    assert.throws(() => decryptEntry(buf, 'test'), /iteration count/);
+  });
   it('rejects a buffer too short to hold a header', () => {
     const err = (() => {
       try {

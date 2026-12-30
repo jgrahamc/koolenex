@@ -47,6 +47,10 @@ function seedProject(name: string): { pid: number; did: number; coid: number } {
     `INSERT INTO com_objects (project_id, device_id, object_number, name) VALUES (?,?,?,?)`,
     [pid, did, 3, 'Test CO'],
   );
+  ts.db.run(
+    'INSERT INTO group_addresses (project_id,address,name,main_g,middle_g,sub_g) VALUES (?,?,?,?,?,?)',
+    [pid, '1/2/3', 'Fixture GA', 1, 2, 3],
+  );
   const coid = ts.db.get<{ id: number }>(
     'SELECT id FROM com_objects WHERE device_id=? AND object_number=3',
     [did],

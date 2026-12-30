@@ -201,8 +201,23 @@ async function req<T = unknown>(
       `Network error or request timed out (${(e as Error).message}). Check the server console for details.`,
     );
   }
-  const data = await res.json();
+  let data;
+  try {
+    data = await res.json();
+  } catch (err) {
+    if ((err as { name?: string }).name === 'AbortError') {
+      const e = new ApiError('Cancelled');
+      e.code = 'aborted';
+      throw e;
+    }
+    const e = new ApiError(
+      `Unexpected server response (HTTP ${res.status}${res.statusText ? ' ' + res.statusText : ''}); expected JSON.`,
+    );
+    e.code = 'invalid_response';
+    throw e;
+  }
   if (!res.ok) {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};
     // Two server-side conventions: project-import routes put friendly text
     // in `error` plus a distinct `code`; most bus routes put a short code
     // in `error` and friendly text in `message`. Prefer `message` when
@@ -645,12 +660,11 @@ export function createWS(
   send: (data: Record<string, unknown>) => void;
 } {
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  // In dev (Vite dev server) connect directly to backend on :4000; in prod use same host
-  const serverPort = '4000';
-  const host =
-    location.port !== serverPort
-      ? `${location.hostname}:${serverPort}`
-      : location.host;
+  // The production UI, HTTP API and WebSocket share the same origin.
+  // Only Vite development requests use the separate backend port.
+  const dev =
+    (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV === true;
+  const host = dev ? `${location.hostname}:4000` : location.host;
 
   let ws: WebSocket;
   let closed = false;
