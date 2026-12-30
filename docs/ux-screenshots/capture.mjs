@@ -329,5 +329,10 @@ try {
   server.closeAllConnections();
   server.close();
   if (chrome.exitCode !== null || chrome.signalCode !== null)
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 12,
+      retryDelay: 150,
+    });
 }
